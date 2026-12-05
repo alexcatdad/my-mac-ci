@@ -50,7 +50,29 @@ func TestMonitorRequiresFreshPassAtLaunch(t *testing.T) {
 		expect(Inconclusive)
 		results <- Pass
 		expect(Pass)
-		time.Sleep(time.Hour)
+
+		// A scheduled refresh re-verifies in the background: the pass stays
+		// valid and nothing is paused or published until it finishes.
+		time.Sleep(refreshAfter + 4*time.Second)
+		synctest.Wait()
+		if !m.Current() {
+			t.Fatal("scheduled refresh paused launches")
+		}
+		results <- Pass
+		expect(Pass)
+
+		// A refresh that cannot finish must not extend the pass past its lifetime.
+		time.Sleep(refreshAfter + 4*time.Second)
+		synctest.Wait()
+		if !m.Current() {
+			t.Fatal("second refresh paused launches")
+		}
+		time.Sleep(passLifetime - refreshAfter)
+		if m.Current() {
+			t.Fatal("pass outlived its lifetime while the refresh was still running")
+		}
+		results <- Pass
+		<-status // Pass, then the expiry that Current observed forces a full re-check
 		expect(Inconclusive)
 		results <- Pass
 		expect(Pass)
@@ -60,6 +82,32 @@ func TestMonitorRequiresFreshPassAtLaunch(t *testing.T) {
 			t.Fatal("monitor retained a pass at shutdown")
 		}
 		expect(Inconclusive)
+	})
+}
+
+func TestScheduledRefreshFailureStopsLaunches(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		m := NewMonitor(Options{})
+		results := make(chan Status)
+		status := make(chan Status, 8)
+		go func() {
+			_ = m.run(ctx, func(s Status) { status <- s },
+				func() (bool, error) { return false, nil },
+				func(context.Context) Status { return <-results })
+		}()
+		<-status // Inconclusive while the first check runs
+		results <- Pass
+		if got := <-status; got != Pass || !m.Current() {
+			t.Fatalf("expected a pass, got %s", got)
+		}
+		time.Sleep(refreshAfter + 4*time.Second)
+		synctest.Wait()
+		results <- Inconclusive
+		if got := <-status; got != Inconclusive || m.Current() {
+			t.Fatalf("a refresh that did not pass left launches enabled (%s)", got)
+		}
 	})
 }
 

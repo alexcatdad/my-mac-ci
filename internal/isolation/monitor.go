@@ -3,8 +3,16 @@ package isolation
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 	"time"
+)
+
+const (
+	// A pass is valid for passLifetime. Its scheduled refresh starts earlier,
+	// so a quiet host re-verifies in the background without pausing launches.
+	passLifetime = time.Hour
+	refreshAfter = 50 * time.Minute
 )
 
 var errHostEvents = errors.New("isolation monitor cannot observe host network or wake changes")
@@ -18,6 +26,7 @@ type Monitor struct {
 	changed    func() (bool, error)
 	ctx        context.Context
 	expires    time.Time
+	refreshAt  time.Time
 	passed     bool
 	lastReport Report
 	checkedAt  int64
@@ -37,6 +46,7 @@ func (m *Monitor) Current() bool {
 	}
 	changed, err := m.changed()
 	if changed || err != nil || !time.Now().Before(m.expires) {
+		slog.Info("isolation pass invalidated at launch", "host_changed", changed, "observer_error", err != nil)
 		m.passed = false
 		select {
 		case m.recheck <- struct{}{}:
@@ -94,6 +104,7 @@ func (m *Monitor) Run(ctx context.Context, publish func(Status)) error {
 					m.lastReport, m.checkedAt = report, time.Now().Unix()
 				}
 				m.mu.Unlock()
+				logReport(report)
 				return report.Status
 			})
 			closeSource()
@@ -124,67 +135,130 @@ func (m *Monitor) run(ctx context.Context, publish func(Status), changed func() 
 
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
+	reason, refresh := "startup", false
 	for ctx.Err() == nil {
+		var again bool
+		var err error
 		m.mu.Lock()
-		m.passed = false
-		select {
-		case <-m.recheck:
-		default:
+		if refresh {
+			// Keep the current pass while it is re-verified, unless the host
+			// changed since the last tick: then this is a full re-check.
+			dirty, err := changed()
+			if err != nil {
+				m.mu.Unlock()
+				return errHostEvents
+			}
+			if dirty {
+				refresh, reason = false, "host network change"
+			}
 		}
-		_, err := changed() // consume changes which this probe is about to test
-		revision := m.revision
-		m.expires = time.Now().Add(time.Hour)
-		m.mu.Unlock()
-		publish(Inconclusive)
+		if !refresh {
+			m.passed = false
+			select {
+			case <-m.recheck:
+			default:
+			}
+			_, err = changed() // consume changes which this probe is about to test
+			revision := m.revision
+			m.expires = time.Now().Add(passLifetime)
+			m.mu.Unlock()
+			publish(Inconclusive)
+			if err != nil {
+				return errHostEvents
+			}
+			slog.Info("isolation re-check started, new runner starts paused", "reason", reason)
+			again, err = m.cycle(ctx, publish, changed, check, revision)
+		} else {
+			revision := m.revision
+			m.mu.Unlock()
+			slog.Info("isolation scheduled refresh started, launches continue on the current pass")
+			again, err = m.cycle(ctx, publish, changed, check, revision)
+		}
 		if err != nil {
-			return errHostEvents
+			return err
 		}
-		result := check(ctx)
-		m.mu.Lock()
-		stale, err := changed()
-		reconfigured := revision != m.revision
-		stale = stale || reconfigured
-		m.passed = result == Pass && !stale && err == nil && ctx.Err() == nil
-		m.mu.Unlock()
-
-		if result == Fail && !reconfigured {
-			publish(Fail)
-		}
-		if err != nil {
-			return errHostEvents
-		}
-		if stale || ctx.Err() != nil {
+		if again {
+			reason, refresh = "host changed during the check", false
 			continue
 		}
-		if result != Fail {
-			publish(result)
-		}
 
-	wait:
-		for {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-m.recheck:
-				break wait
-			case <-tick.C:
-				m.mu.Lock()
-				dirty, err := changed()
-				due := dirty || err != nil || !time.Now().Before(m.expires)
-				if due {
-					m.passed = false
-				}
-				m.mu.Unlock()
-				if err != nil {
-					return errHostEvents
-				}
-				if due {
-					break wait
-				}
-			}
+		reason, refresh = m.wait(ctx, changed, tick)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if reason == "" {
+			return errHostEvents
 		}
 	}
 	return ctx.Err()
+}
+
+// cycle runs one behavioural check and publishes its result. It reports
+// again when the host changed during the check and the result is stale, and
+// a non-nil error when the monitor must restart its host observer.
+func (m *Monitor) cycle(ctx context.Context, publish func(Status), changed func() (bool, error), check func(context.Context) Status, revision uint64) (again bool, err error) {
+	result := check(ctx)
+	m.mu.Lock()
+	stale, err := changed()
+	reconfigured := revision != m.revision
+	stale = stale || reconfigured
+	m.passed = result == Pass && !stale && err == nil && ctx.Err() == nil
+	if m.passed {
+		now := time.Now()
+		m.expires, m.refreshAt = now.Add(passLifetime), now.Add(refreshAfter)
+	}
+	m.mu.Unlock()
+
+	if result == Fail && !reconfigured {
+		publish(Fail)
+	}
+	if err != nil {
+		return false, errHostEvents
+	}
+	if ctx.Err() != nil {
+		return false, nil
+	}
+	if stale {
+		return true, nil
+	}
+	if result != Fail {
+		publish(result)
+	}
+	return false, nil
+}
+
+// wait blocks until the next check is due. It returns why, and whether the
+// next check may keep the current pass (a scheduled refresh). An empty reason
+// means the host observer failed.
+func (m *Monitor) wait(ctx context.Context, changed func() (bool, error), tick *time.Ticker) (string, bool) {
+	for {
+		select {
+		case <-ctx.Done():
+			return "shutdown", false
+		case <-m.recheck:
+			return "re-check requested", false
+		case <-tick.C:
+			m.mu.Lock()
+			dirty, err := changed()
+			now := time.Now()
+			hard := !now.Before(m.expires)
+			soft := m.passed && !now.Before(m.refreshAt)
+			if dirty || err != nil || hard {
+				m.passed = false
+			}
+			m.mu.Unlock()
+			switch {
+			case err != nil:
+				return "", false
+			case dirty:
+				return "host network change", false
+			case hard:
+				return "pass expired", false
+			case soft:
+				return "scheduled refresh", true
+			}
+		}
+	}
 }
 
 // LastReport exposes only the fixed probe target names and classifications.
@@ -206,4 +280,16 @@ func (m *Monitor) Reconfigure(o Options) {
 	case m.recheck <- struct{}{}:
 	default:
 	}
+}
+
+// logReport records only the fixed target names and classifications, so the
+// reason for a paused state survives in the log.
+func logReport(r Report) {
+	attrs := []any{"status", string(r.Status)}
+	for _, c := range r.Checks {
+		if c.Status != Pass {
+			attrs = append(attrs, c.Name, string(c.Status))
+		}
+	}
+	slog.Info("isolation check finished", attrs...)
 }
