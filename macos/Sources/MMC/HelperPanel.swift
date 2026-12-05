@@ -1,3 +1,4 @@
+import AppKit
 import MenubarKit
 import SwiftUI
 
@@ -53,14 +54,19 @@ struct HelperPanel: View {
             if helper.state == .dispatching, let health = helper.health {
                 BoundedScrollView(maxHeight: 360) {
                     VStack(alignment: .leading, spacing: 8) {
+                        RunningJobsSection(jobs: health.jobs ?? [])
                         ForEach(health.labels, id: \.name) { label in
-                            LabelHealthRow(label: label)
+                            LabelHealthRow(label: label) { enabled in
+                                Task { await helper.setLabel(label, enabled: enabled) }
+                            }
                         }
+                        ConfigurationRow(health: health)
                         IsolationHealthRow(check: health.isolation)
                     }
                 }
             }
             if let reloadError = helper.reloadError { PanelNotice(reloadError) }
+            if let labelError = helper.labelError { PanelNotice(labelError) }
             MenuSection(quitTitle: "Quit MMC") {
                 if helper.state == .dispatching {
                     Button(helper.reloading ? "Reloading…" : "Reload Configuration") {
@@ -76,8 +82,37 @@ struct HelperPanel: View {
     }
 }
 
+private struct RunningJobsSection: View {
+    let jobs: [JobHealth]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Running now").font(.headline)
+            if jobs.isEmpty {
+                Text("No jobs running").font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(jobs) { job in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(verbatim: job.title).font(.caption.weight(.semibold)).lineLimit(1)
+                        Spacer(minLength: 8)
+                        Text(job.startedDate, style: .timer).font(.caption.monospacedDigit())
+                    }
+                    Text(verbatim: job.repo).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(verbatim: job.detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .groupedTile()
+    }
+}
+
 private struct LabelHealthRow: View {
     let label: LabelHealth
+    let setEnabled: (Bool) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -87,6 +122,12 @@ private struct LabelHealthRow: View {
                 Text(verbatim: label.activity).font(.caption)
             }
             Text(verbatim: label.repo).foregroundStyle(.secondary)
+            Toggle(
+                "Accept jobs",
+                isOn: Binding(get: { label.isEnabled }, set: { setEnabled($0) })
+            )
+            .toggleStyle(.switch)
+            .help("Off stops new runners for this label. Running jobs finish and queued jobs wait.")
             if label.lastContact > 0 {
                 LabeledContent("GitHub contact") {
                     Text(Date(timeIntervalSince1970: Double(label.lastContact)), style: .relative)
@@ -123,6 +164,41 @@ private struct IsolationHealthRow: View {
             }
         } label: {
             LabeledContent("Network isolation", value: check.lastStatus?.title ?? "Awaiting check")
+        }
+        .font(.caption)
+        .padding(.horizontal, 10)
+        .groupedTile()
+    }
+}
+
+private struct ConfigurationRow: View {
+    let health: HealthSnapshot
+    @State private var expanded = false
+
+    private var configFile: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appending(path: ".config/mmc/config.json")
+    }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 4) {
+                if let cap = health.cap {
+                    LabeledContent("Limit", value: cap.summary)
+                }
+                ForEach(health.labels, id: \.name) { label in
+                    LabeledContent(label.label) {
+                        Text(verbatim: label.isEnabled ? label.sizing : "Off · " + label.sizing)
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+                Text("Read-only here. Edit the file, then choose Reload Configuration.")
+                    .foregroundStyle(.secondary)
+                Button("Show Configuration File") {
+                    NSWorkspace.shared.activateFileViewerSelecting([configFile])
+                }
+            }
+        } label: {
+            LabeledContent("Configuration", value: health.cap.map { "\($0.cpus) CPU · \(ByteCountFormatter.memory($0.memoryBytes))" } ?? "")
         }
         .font(.caption)
         .padding(.horizontal, 10)

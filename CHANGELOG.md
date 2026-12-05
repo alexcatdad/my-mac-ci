@@ -10,4 +10,9 @@ All notable changes are recorded here. The format follows
 
 - Menu-bar app for ephemeral Linux arm64 GitHub Actions runners, with login Keychain authentication, per-label health, isolation results and opt-in notifications.
 - Resource-aware scheduling, live configuration reload and controls to finish or stop active jobs before quitting.
+- Running-jobs list, per-label queue and configuration view in the panel, `mmc status`, and a per-label **Accept jobs** switch that survives restarts.
 - Boot firewall registration, a digest-pinned image builder and a project onboarding skill.
+
+### Changed
+
+- The isolation pass refreshes in the background after 50 minutes instead of pausing runner starts when it expires, and the log records why each re-check ran.

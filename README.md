@@ -48,6 +48,10 @@ If you build a signed and notarized bundle, use these steps to run it.
 
 The bundled image CLI is at `/Applications/MMC.app/Contents/Helpers/mmc`. Project onboarding and configuration are described in the [image skill](skills/mmc-image/SKILL.md) and the [spec](docs/SPEC.md).
 
+## See what is running
+
+The panel lists running jobs, each label's queue and the limits in use, with an **Accept jobs** switch per label (off: no new runners for that label, running jobs finish). From a terminal, `/Applications/MMC.app/Contents/Helpers/mmc status` prints the same view, and `status -json` prints the raw snapshot. The switch is remembered across restarts and never edits `config.json`.
+
 ## Review runner sizes
 
 Run `/Applications/MMC.app/Contents/Helpers/mmc sizing review` to see how much CPU and memory each workload used. MMC samples active jobs and keeps summaries locally. The review groups jobs by workload, triggering event, image digest, and allocation, so an aggregate check has a separate baseline from a build on the same label. The affected packages in a pull request can still vary by change.

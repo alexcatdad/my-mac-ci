@@ -49,3 +49,46 @@ import Testing
     var incidents = HealthIncidents()
     #expect(incidents.observe(snapshot.observations).isEmpty)
 }
+
+@Test func snapshotShowsRunningJobsQueueSwitchAndSizing() throws {
+    let snapshot = try JSONDecoder().decode(
+        HealthSnapshot.self,
+        from: Data(
+            """
+            {"labels":[{"repo":"example/project","label":"linux","digest":"sha256:example","starting":0,"running":1,"queued":2,
+            "enabled":false,"cpus":2,"memoryBytes":3221225472,"max":3,
+            "lastContact":1700000000,"stale":false,"startFailed":false,"sessionConflict":false,"listenerFailure":false}],
+            "jobs":[{"runner":"mmc-a","repo":"example/project","label":"linux","state":"running",
+            "workflow":".github/workflows/ci.yml","job":"test","event":"pull_request","startedAt":1700000000,
+            "cpus":2,"memoryBytes":3221225472},
+            {"runner":"mmc-b","repo":"example/project","label":"linux","state":"starting","startedAt":1700000001,
+            "cpus":2,"memoryBytes":3221225472,"recovered":true}],
+            "cap":{"cpus":12,"memoryBytes":19327352832,"usedCpus":4,"usedMemoryBytes":6442450944},
+            "isolation":{"status":"pass","lastStatus":"pass","checkedAt":1700000001,"targets":[]}}
+            """.utf8))
+    let label = try #require(snapshot.labels.first)
+    #expect(label.activity == "Off, 1 running, 2 queued")
+    #expect(!label.isEnabled)
+    #expect(label.sizing.contains("2 CPU") && label.sizing.hasSuffix("up to 3 at once"))
+    let jobs = try #require(snapshot.jobs)
+    #expect(jobs.count == 2)
+    #expect(jobs[0].isRunning && jobs[0].title == "ci.yml · test")
+    #expect(jobs[0].detail.hasPrefix("pull_request · linux"))
+    #expect(!jobs[1].isRunning && jobs[1].title == "Waiting for a job")
+    #expect(jobs[1].detail.hasSuffix("recovered after restart"))
+    let cap = try #require(snapshot.cap)
+    #expect(cap.summary.hasPrefix("4 of 12 CPU"))
+}
+
+@Test func olderHelperSnapshotWithoutNewFieldsStillDecodes() throws {
+    let snapshot = try JSONDecoder().decode(
+        HealthSnapshot.self,
+        from: Data(
+            """
+            {"labels":[{"repo":"a/b","label":"x","digest":"d","starting":0,"running":0,"lastContact":0,"stale":false,
+            "startFailed":false,"sessionConflict":false,"listenerFailure":false}],
+            "isolation":{"status":"pass","checkedAt":0,"targets":[]}}
+            """.utf8))
+    #expect(snapshot.labels[0].isEnabled && snapshot.labels[0].activity == "Idle" && snapshot.labels[0].sizing.isEmpty)
+    #expect(snapshot.jobs == nil && snapshot.cap == nil)
+}

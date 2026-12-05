@@ -21,11 +21,63 @@ enum IsolationResult: String, Decodable {
     }
 }
 
+struct CapHealth: Decodable {
+    let cpus: Int
+    let memoryBytes: Int64
+    let usedCpus: Int
+    let usedMemoryBytes: Int64
+
+    var summary: String {
+        "\(usedCpus) of \(cpus) CPU · \(ByteCountFormatter.memory(usedMemoryBytes)) of \(ByteCountFormatter.memory(memoryBytes)) in use"
+    }
+}
+
+struct JobHealth: Decodable, Identifiable {
+    let runner: String
+    let repo: String
+    let label: String
+    let state: String
+    let workflow: String?
+    let job: String?
+    let event: String?
+    let startedAt: Int64
+    let cpus: Int
+    let memoryBytes: Int64
+    let recovered: Bool?
+
+    var id: String { runner }
+    var isRunning: Bool { state == "running" }
+    var startedDate: Date { Date(timeIntervalSince1970: Double(startedAt)) }
+
+    /// "ci.yml · test", or a waiting message until GitHub assigns the job.
+    var title: String {
+        let name = (workflow ?? "").split(separator: "/").last.map(String.init) ?? ""
+        let parts = [name, job ?? ""].filter { !$0.isEmpty }
+        return parts.isEmpty ? "Waiting for a job" : parts.joined(separator: " · ")
+    }
+
+    var detail: String {
+        var parts = [label, "\(cpus) CPU · \(ByteCountFormatter.memory(memoryBytes))"]
+        if let event, !event.isEmpty { parts.insert(event, at: 0) }
+        if recovered == true { parts.append("recovered after restart") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+extension ByteCountFormatter {
+    static func memory(_ bytes: Int64) -> String { string(fromByteCount: bytes, countStyle: .memory) }
+}
+
 struct LabelHealth: Decodable {
     let repo: String
     let label: String
     let starting: Int
     let running: Int
+    let queued: Int?
+    let enabled: Bool?
+    let cpus: Int?
+    let memoryBytes: Int64?
+    let max: Int?
     let digest: String
     let lastContact: Int64
     let stale: Bool
@@ -37,11 +89,24 @@ struct LabelHealth: Decodable {
 
     var name: String { "\(repo) · \(label)" }
 
+    /// Labels from an older helper report no switch and count as on.
+    var isEnabled: Bool { enabled ?? true }
+
     var activity: String {
         var parts = [String]()
         if running > 0 { parts.append("\(running) running") }
         if starting > 0 { parts.append("\(starting) starting") }
+        if let queued, queued > 0 { parts.append("\(queued) queued") }
+        if !isEnabled { return parts.isEmpty ? "Off" : "Off, " + parts.joined(separator: ", ") }
         return parts.isEmpty ? "Idle" : parts.joined(separator: ", ")
+    }
+
+    /// "2 CPU · 3 GB · up to 3 at once", empty from an older helper.
+    var sizing: String {
+        guard let cpus, let memoryBytes else { return "" }
+        var text = "\(cpus) CPU · \(ByteCountFormatter.memory(memoryBytes))"
+        if let max, max > 0 { text += " · up to \(max) at once" }
+        return text
     }
 
     var observations: [HealthObservation] {
@@ -68,6 +133,8 @@ struct HealthSnapshot: Decodable {
         let targets: [Target]
     }
     let labels: [LabelHealth]
+    let jobs: [JobHealth]?
+    let cap: CapHealth?
     let isolation: Isolation
 
     var presentation: MenubarStatus {
