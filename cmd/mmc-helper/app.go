@@ -146,7 +146,7 @@ func serveAppSocket(ctx context.Context, supportDir, socketDir string, dispatch 
 		return errSocket
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	session := appSession{state: "awaiting_credentials", parent: os.Getppid(), dispatch: dispatch}
+	session := appSession{state: "awaiting_credentials", parent: os.Getppid(), dispatch: dispatch, support: supportDir}
 	// Join dispatch before releasing the per-user instance lock.
 	defer func() {
 		cancel()
@@ -179,6 +179,7 @@ type appSession struct {
 	health   *dispatch.Health
 	state    string
 	parent   int
+	support  string
 	dispatch appDispatchFunc
 	done     chan struct{}
 }
@@ -202,7 +203,10 @@ func (s *appSession) handle(ctx context.Context, conn *net.UnixConn) {
 	default:
 	}
 	reply := s.state
-	var reloadError string
+	var reloadError, labelError string
+	// The socket is private to this user, so any of their processes may read
+	// the snapshot. Changes still require the supervising app.
+	readOnly := false
 	switch string(command) {
 	case "quit-prepare\n", "quit-stop\n", "quit-resume\n":
 		if parentPeer(conn, s.parent) {
@@ -232,6 +236,13 @@ func (s *appSession) handle(ctx context.Context, conn *net.UnixConn) {
 			}
 		}
 	case "status\n":
+	case "snapshot\n":
+		readOnly = true
+	case "label-enable\n", "label-disable\n":
+		if !parentPeer(conn, s.parent) {
+			return
+		}
+		labelError = s.setLabel(reader, string(command) == "label-enable\n")
 	case "auth\n":
 		if !parentPeer(conn, s.parent) {
 			reply = "invalid_credentials"
@@ -242,14 +253,36 @@ func (s *appSession) handle(ctx context.Context, conn *net.UnixConn) {
 		return
 	}
 	var health *dispatch.Snapshot
-	if s.health != nil && parentPeer(conn, s.parent) {
+	if s.health != nil && (readOnly || parentPeer(conn, s.parent)) {
 		health = s.health.Snapshot()
 	}
 	_ = json.NewEncoder(conn).Encode(struct {
 		State       string             `json:"state"`
 		Health      *dispatch.Snapshot `json:"health,omitempty"`
 		ReloadError string             `json:"reloadError,omitempty"`
-	}{reply, health, reloadError})
+		LabelError  string             `json:"labelError,omitempty"`
+	}{reply, health, reloadError, labelError})
+}
+
+// setLabel reads one JSON line naming a label and switches its runner starts.
+func (s *appSession) setLabel(input io.Reader, enabled bool) string {
+	line, err := bufio.NewReaderSize(input, 1024).ReadSlice('\n')
+	var request struct {
+		Repo  string `json:"repo"`
+		Label string `json:"label"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(line))
+	decoder.DisallowUnknownFields()
+	if err != nil || decoder.Decode(&request) != nil || request.Repo == "" || request.Label == "" {
+		return "The label switch request was not understood."
+	}
+	if s.done == nil || s.health == nil || s.health.Controller() == nil {
+		return "Label switches require an active dispatch session."
+	}
+	if err := s.health.SetLabelEnabled(request.Repo, request.Label, enabled); err != nil {
+		return "The helper could not change that label."
+	}
+	return ""
 }
 
 func parentPeer(conn *net.UnixConn, parent int) bool {
@@ -298,7 +331,7 @@ func (s *appSession) authenticate(ctx context.Context, input io.Reader) string {
 	auth := github.Config{ClientID: request.ClientID, InstallationID: request.InstallationID, PrivateKey: request.PrivateKey}
 	done := make(chan struct{})
 	s.done = done
-	s.health = new(dispatch.Health)
+	s.health = dispatch.NewHealth(filepath.Join(s.support, "disabled-labels.json"))
 	ctx = dispatch.WithHealth(ctx, s.health)
 	s.state = "dispatching"
 	go func() {

@@ -2,9 +2,12 @@
 package dispatch
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
+	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +19,8 @@ import (
 	"github.com/alexcatdad/my-mac-ci/internal/scheduler"
 	"github.com/alexcatdad/my-mac-ci/internal/usage"
 )
+
+var errUnknownLabel = errors.New("unknown runner label")
 
 type startFunc func(context.Context, string, scheduler.Key, string, config.Resources, string, func(func() error) error) (<-chan error, error)
 
@@ -44,6 +49,7 @@ type runner struct {
 	measured            bool
 	idleAfter           time.Time
 	recovered, retiring bool
+	created             time.Time
 	key                 scheduler.Key
 	cancel              context.CancelFunc
 	launched            bool
@@ -67,12 +73,16 @@ type Controller struct {
 	current          func() bool
 	created          time.Time
 	report           func() (isolation.Report, int64)
+	cap              config.Resources
+	// disabled labels keep their listener but start no new runners.
+	disabled        map[scheduler.Key]bool
+	persistDisabled func([]scheduler.Key) error
 }
 
 func New(cfg config.Config, start startFunc) *Controller {
 	c := &Controller{
 		listenersChanged: make(chan struct{}, 1), reloads: make(chan reloadRequest), imagesChanged: make(chan struct{}, 1), labels: make(map[scheduler.Key]*label), runners: make(map[string]*runner),
-		wake: make(chan struct{}, 1), start: start, created: time.Now(),
+		wake: make(chan struct{}, 1), start: start, created: time.Now(), cap: cfg.Cap, disabled: make(map[scheduler.Key]bool),
 	}
 	labels := make(map[scheduler.Key]scheduler.Label)
 	for repo, entries := range cfg.Repos {
@@ -99,7 +109,7 @@ func (c *Controller) recover(ctx context.Context, survivors []launcher.Survivor,
 	}
 	for _, s := range survivors {
 		stop, cancel := context.WithCancel(context.WithoutCancel(ctx))
-		r := &runner{key: s.Key, cancel: cancel, launched: true, working: true, recovered: true, job: allocation(s.Key, s.Resources, "")}
+		r := &runner{key: s.Key, cancel: cancel, launched: true, working: true, recovered: true, created: time.Now(), job: allocation(s.Key, s.Resources, "")}
 		r.job.ImageDigest = s.ImageDigest
 		c.runners[s.Name] = r
 		c.startMeasurement(r, github.Job{Runner: s.Name})
@@ -164,6 +174,9 @@ func (c *Controller) Update(key scheduler.Key, u github.Update) {
 	for _, job := range u.Started {
 		if r := c.runners[job.Runner]; r != nil && r.key == key {
 			c.startMeasurement(r, job)
+			// The running-jobs view needs the workflow and job even when no
+			// usage directory is available.
+			mergeEvent(&r.job, job)
 			r.working = true
 			r.recovered = false
 			l.startFailed = false
@@ -207,6 +220,49 @@ func (c *Controller) Update(key scheduler.Key, u github.Update) {
 	c.signal()
 }
 
+// SetLabelEnabled turns new runner starts for one label on or off. Running
+// jobs finish, queued jobs wait, and runners not yet launched are cancelled.
+func (c *Controller) SetLabelEnabled(key scheduler.Key, enabled bool) error {
+	c.mu.Lock()
+	if _, ok := c.labels[key]; !ok {
+		c.mu.Unlock()
+		return errUnknownLabel
+	}
+	if enabled == !c.disabled[key] {
+		c.mu.Unlock()
+		return nil
+	}
+	if enabled {
+		delete(c.disabled, key)
+	} else {
+		c.disabled[key] = true
+		for _, r := range c.runners {
+			if r.key == key && !r.launched {
+				r.cancel()
+			}
+		}
+	}
+	persist, keys := c.persistDisabled, c.disabledKeysLocked()
+	c.signal()
+	c.mu.Unlock()
+	c.notifyListeners()
+	if persist != nil {
+		return persist(keys)
+	}
+	return nil
+}
+
+func (c *Controller) disabledKeysLocked() []scheduler.Key {
+	keys := make([]scheduler.Key, 0, len(c.disabled))
+	for k := range c.disabled {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b scheduler.Key) int {
+		return cmp.Or(cmp.Compare(a.Repo, b.Repo), cmp.Compare(a.Label, b.Label))
+	})
+	return keys
+}
+
 func (c *Controller) SetIsolation(status isolation.Status) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -245,7 +301,7 @@ func (c *Controller) Run(ctx context.Context) {
 			name := "mmc-" + strings.ToLower(rand.Text())
 			key, ok := c.scheduler.Reserve(name, func(k scheduler.Key) bool {
 				l := c.labels[k]
-				if l.jit == nil || l.waitingImage || l.retired {
+				if l.jit == nil || l.waitingImage || l.retired || c.disabled[k] {
 					return false
 				}
 				if l.retry.After(now) {
@@ -259,7 +315,7 @@ func (c *Controller) Run(ctx context.Context) {
 			if ok {
 				runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 				l := c.labels[key]
-				r := &runner{key: key, cancel: cancel, job: allocation(key, l.Resources, l.Image)}
+				r := &runner{key: key, cancel: cancel, created: now, job: allocation(key, l.Resources, l.Image)}
 				c.runners[name] = r
 				jit, image, resources := l.jit, l.Image, l.Resources
 				c.mu.Unlock()

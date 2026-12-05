@@ -30,6 +30,7 @@ func (h *Health) attach(c *Controller) {
 	if h.draining {
 		c.PrepareQuit(h.stopping)
 	}
+	h.restoreDisabled(c)
 	h.controller.Store(c)
 }
 

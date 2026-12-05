@@ -36,8 +36,11 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) >= 2 && args[0] == "sizing" && args[1] == "review" {
 		return sizingReview(args[2:], out)
 	}
+	if len(args) >= 1 && args[0] == "status" {
+		return status(ctx, args[1:], out, time.Now())
+	}
 	if len(args) < 2 || args[0] != "image" || args[1] != "build" {
-		return errors.New("usage: mmc sizing review | mmc image build [-base] [-name NAME] [CONTEXT]")
+		return errors.New("usage: mmc status [-json] | mmc sizing review | mmc image build [-base] [-name NAME] [CONTEXT]")
 	}
 	flags := flag.NewFlagSet("mmc image build", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
