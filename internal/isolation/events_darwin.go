@@ -29,14 +29,15 @@ import (
 	"syscall"
 )
 
-func observeHost() (func(map[string]bool) (bool, error), func(), error) {
+func observeHost() (func(map[string]bool, bool) (bool, error), func(), error) {
 	store := C.watchNetwork()
 	if store == 0 {
 		return nil, nil, errHostEvents
 	}
 	var lastWake string
 	var before map[string]int
-	changed := func(owned map[string]bool) (bool, error) {
+	var suspects map[string]bool
+	changed := func(owned map[string]bool, pending bool) (bool, error) {
 		changes := C.SCDynamicStoreCopyNotifiedKeys(store)
 		if changes == 0 {
 			return false, errHostEvents
@@ -58,7 +59,9 @@ func observeHost() (func(map[string]bool) (bool, error), func(), error) {
 		for _, iface := range ifaces {
 			after[iface.Name] = iface.Index
 		}
-		network := probeChanges(keys, before, after, owned)
+		hard, delta := classifyChanges(keys, before, after)
+		var network bool
+		network, suspects = settle(hard, delta, suspects, owned, pending)
 		before = after
 		wake, err := syscall.Sysctl("kern.waketime")
 		if err != nil {

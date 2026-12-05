@@ -71,9 +71,15 @@ type Controller struct {
 	wake             chan struct{}
 	start            startFunc
 	current          func() bool
-	created          time.Time
-	report           func() (isolation.Report, int64)
-	cap              config.Resources
+	// tracker attributes job VM network links, so their lifecycle events do
+	// not pause starts. Optional.
+	tracker interface {
+		Track(context.Context, string)
+		Untrack(string)
+	}
+	created time.Time
+	report  func() (isolation.Report, int64)
+	cap     config.Resources
 	// disabled labels keep their listener but start no new runners.
 	disabled        map[scheduler.Key]bool
 	persistDisabled func([]scheduler.Key) error
@@ -391,6 +397,10 @@ func (c *Controller) launch(service, ctx context.Context, name string, r *runner
 	if err != nil || exit == nil {
 		failed = true
 		return
+	}
+	if c.tracker != nil {
+		c.tracker.Track(ctx, name)
+		defer c.tracker.Untrack(name)
 	}
 	select {
 	case err := <-exit:

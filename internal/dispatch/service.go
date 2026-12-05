@@ -67,6 +67,12 @@ func serve(ctx context.Context, cfg config.Config, auth github.Config, monitor i
 	}
 	slog.Info("waiting for a passing isolation check before connecting to GitHub", "recovered_runners", len(survivors))
 	controller.current = monitor.Current
+	if tracker, ok := monitor.(interface {
+		Track(context.Context, string)
+		Untrack(string)
+	}); ok {
+		controller.tracker = tracker
+	}
 	if detailed, ok := monitor.(interface {
 		LastReport() (isolation.Report, int64)
 	}); ok {

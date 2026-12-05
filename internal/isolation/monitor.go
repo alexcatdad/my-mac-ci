@@ -30,6 +30,8 @@ type Monitor struct {
 	passed     bool
 	lastReport Report
 	checkedAt  int64
+
+	vmlinks vmLinks
 }
 
 func NewMonitor(options Options) *Monitor {
@@ -74,7 +76,8 @@ func (m *Monitor) Run(ctx context.Context, publish func(Status)) error {
 			var teardown map[string]bool
 			var invalid bool
 			changed := func() (bool, error) {
-				dirty, err := events(teardown)
+				owned, pending := m.vmlinks.owned(teardown)
+				dirty, err := events(owned, pending)
 				dirty = dirty || invalid
 				invalid = false
 				teardown = nil
@@ -96,7 +99,8 @@ func (m *Monitor) Run(ctx context.Context, publish func(Status)) error {
 					}
 					// The scan between these two checkpoints has no VM lifecycle
 					// operations. Every network change in that interval is external.
-					dirty, err := events(allowed)
+					owned, pending := m.vmlinks.owned(allowed)
+					dirty, err := events(owned, pending)
 					invalid = invalid || dirty || err != nil
 				})
 				m.mu.Lock()

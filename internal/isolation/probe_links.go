@@ -95,25 +95,35 @@ func probeLinks(ctx context.Context, names []string) (map[string]bool, error) {
 	return links, nil
 }
 
-// Only newly attached or removed probe interfaces may account for a batch.
+// Only newly attached or removed owned interfaces may account for a batch.
 // Global, service, setup and unfamiliar interface events always invalidate.
 func probeChanges(keys []string, before, after map[string]int, owned map[string]bool) bool {
-	delta := map[string]bool{}
+	hard, unowned := classifyChanges(keys, before, after)
+	for name := range unowned {
+		if !owned[name] {
+			return true
+		}
+	}
+	return hard
+}
+
+// classifyChanges splits a batch of host network notifications. hard means
+// the batch cannot be explained by interfaces appearing or disappearing at
+// all (an existing interface changed, or a global/service key fired).
+// Otherwise delta lists the interfaces that appeared or disappeared; the
+// caller decides whether MMC owns each of them.
+func classifyChanges(keys []string, before, after map[string]int) (hard bool, delta map[string]bool) {
+	delta = map[string]bool{}
 	for name, index := range before {
 		if next, ok := after[name]; !ok {
 			delta[name] = true
 		} else if next != index {
-			return true
+			return true, nil
 		}
 	}
 	for name := range after {
 		if _, ok := before[name]; !ok {
 			delta[name] = true
-		}
-	}
-	for name := range delta {
-		if !owned[name] {
-			return true
 		}
 	}
 	for _, key := range keys {
@@ -122,13 +132,13 @@ func probeChanges(keys []string, before, after map[string]int, owned map[string]
 		}
 		name, entity, ok := strings.Cut(strings.TrimPrefix(key, "State:/Network/Interface/"), "/")
 		if !strings.HasPrefix(key, "State:/Network/Interface/") || !ok || !delta[name] {
-			return true
+			return true, nil
 		}
 		switch entity {
 		case "Link", "LinkQuality", "IPv4", "IPv6":
 		default:
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, delta
 }

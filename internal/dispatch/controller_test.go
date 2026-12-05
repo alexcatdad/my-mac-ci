@@ -253,3 +253,37 @@ func TestCleanExitWithoutCompletionBacksOff(t *testing.T) {
 		}
 	})
 }
+
+type trackerSpy struct{ events []string }
+
+func (s *trackerSpy) Track(_ context.Context, name string) {
+	s.events = append(s.events, "track "+name)
+}
+func (s *trackerSpy) Untrack(name string) { s.events = append(s.events, "untrack "+name) }
+
+func TestJobVMLinksTrackedForTheRunnersLifetime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		exit := make(chan error, 1)
+		var name string
+		c := New(dispatchConfig(), func(ctx context.Context, id string, _ scheduler.Key, _ string, _ config.Resources, _ string, authorize func(func() error) error) (<-chan error, error) {
+			name = id
+			return exit, authorize(func() error { return nil })
+		})
+		spy := &trackerSpy{}
+		c.tracker = spy
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		c.Update(labelKey, github.Update{Assigned: new(1), JIT: func(context.Context, string) (string, error) { return "test", nil }})
+		c.SetIsolation(isolation.Pass)
+		go c.Run(ctx)
+		synctest.Wait()
+		if len(spy.events) != 1 || spy.events[0] != "track "+name {
+			t.Fatalf("runner VM was not tracked at launch: %v", spy.events)
+		}
+		exit <- nil
+		synctest.Wait()
+		if len(spy.events) < 2 || spy.events[1] != "untrack "+name {
+			t.Fatalf("runner VM was not untracked after exit: %v", spy.events)
+		}
+	})
+}
