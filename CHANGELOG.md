@@ -19,3 +19,4 @@ All notable changes are recorded here. The format follows
 ### Changed
 
 - The isolation pass refreshes in the background after 50 minutes instead of pausing runner starts when it expires, and the log records why each re-check ran.
+- Starting or stopping MMC's own job VMs no longer invalidates the isolation pass: their host links are attributed from the container runtime's inventory. Any other interface or network change still triggers a re-check.
