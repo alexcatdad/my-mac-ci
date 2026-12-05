@@ -7,6 +7,12 @@ import (
 	"time"
 )
 
+// pollTwice reports whether either of two consecutive polls asked to apply.
+func pollTwice(w *configWatch) bool {
+	first := w.poll()
+	return w.poll() || first
+}
+
 func TestConfigWatchAppliesAnEditOnlyOnceItSettles(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	write := func(body string, age time.Duration) {
@@ -21,7 +27,7 @@ func TestConfigWatchAppliesAnEditOnlyOnceItSettles(t *testing.T) {
 	}
 	write("{}", time.Hour)
 	w := newConfigWatch(path)
-	if w.poll() || w.poll() {
+	if pollTwice(w) {
 		t.Fatal("an unchanged file was reported as edited")
 	}
 	write("{\"a\":1}", 0)
@@ -36,13 +42,13 @@ func TestConfigWatchAppliesAnEditOnlyOnceItSettles(t *testing.T) {
 		t.Fatal("a settled edit was not applied")
 	}
 	w.settle()
-	if w.poll() || w.poll() {
+	if pollTwice(w) {
 		t.Fatal("an applied edit was applied again")
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if w.poll() || w.poll() {
+	if pollTwice(w) {
 		t.Fatal("a missing file was treated as an edit")
 	}
 	write("{\"c\":3}", 0)
