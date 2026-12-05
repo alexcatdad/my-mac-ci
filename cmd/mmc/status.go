@@ -95,6 +95,9 @@ func elapsed(now time.Time, unix int64) string {
 
 func render(out io.Writer, h *dispatch.Snapshot, now time.Time) error {
 	w := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+	if h.Version != "" {
+		_, _ = fmt.Fprintf(w, "Helper\t%s\n", h.Version)
+	}
 	_, _ = fmt.Fprintf(w, "Cap\t%d CPU / %s, in use %d CPU / %s\n", h.Cap.CPUs, gib(h.Cap.MemoryBytes), h.Cap.UsedCPUs, gib(h.Cap.UsedMemoryBytes))
 	iso := string(h.Isolation.Status)
 	if h.Isolation.Status != "pass" && h.Isolation.LastStatus != "" {

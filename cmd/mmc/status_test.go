@@ -47,6 +47,7 @@ func serveSnapshot(t *testing.T, reply any) string {
 func TestStatusPrintsCapLabelsAndJobs(t *testing.T) {
 	now := time.Unix(1_700_000_600, 0)
 	snap := dispatch.Snapshot{
+		Version:   "2026.12.05.0",
 		Cap:       dispatch.CapHealth{CPUs: 12, MemoryBytes: 18 << 30, UsedCPUs: 4, UsedMemoryBytes: 6 << 30},
 		Isolation: dispatch.IsolationHealth{Status: "pass", LastStatus: "pass", CheckedAt: now.Unix() - 120},
 		Labels: []dispatch.LabelHealth{
@@ -63,7 +64,7 @@ func TestStatusPrintsCapLabelsAndJobs(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := out.String()
-	for _, want := range []string{"12 CPU / 18.0 GB, in use 4 CPU / 6.0 GB", "pass, checked 2m0s ago", "OFF", "2 CPU / 3.0 GB, max 3",
+	for _, want := range []string{"2026.12.05.0", "12 CPU / 18.0 GB, in use 4 CPU / 6.0 GB", "pass, checked 2m0s ago", "OFF", "2 CPU / 3.0 GB, max 3",
 		"mmc-aaa", "4m12s", "ci.yml · test (pull_request)", "waiting for GitHub to assign a job"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("status output missing %q:\n%s", want, got)
@@ -87,5 +88,12 @@ func TestStatusExplainsWhyThereIsNothingToShow(t *testing.T) {
 	}
 	if status(context.Background(), []string{"extra"}, &bytes.Buffer{}, time.Now()) == nil {
 		t.Fatal("accepted a stray argument")
+	}
+}
+
+func TestVersionFlag(t *testing.T) {
+	var out bytes.Buffer
+	if err := run(context.Background(), []string{"--version"}, &out); err != nil || !strings.HasPrefix(out.String(), "mmc ") {
+		t.Fatalf("version output %q, %v", out.String(), err)
 	}
 }

@@ -24,7 +24,7 @@ build)
         -c "Add :ReleaseVersion string $RELEASE_VERSION" "$plist"
     cp "macos/Resources/LaunchDaemons/$daemon.plist" "$contents/Library/LaunchDaemons/"
     for tool in mmc-helper mmc mmc-pf; do
-        MACOSX_DEPLOYMENT_TARGET=13.0 CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -trimpath -o "$contents/Helpers/$tool" "./cmd/$tool"
+        MACOSX_DEPLOYMENT_TARGET=13.0 CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-X github.com/alexcatdad/my-mac-ci/internal/version.Value=$RELEASE_VERSION" -o "$contents/Helpers/$tool" "./cmd/$tool"
         codesign --force --options runtime --timestamp --identifier "com.alexcatdad.my-mac-ci.$tool" --sign "$MACOS_SIGNING_IDENTITY" "$contents/Helpers/$tool"
     done
     GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -o "$contents/Resources/mmc-probe" ./cmd/mmc-probe
@@ -49,6 +49,8 @@ validate)
     done
     file "$contents/Resources/mmc-probe" | grep -q 'ELF 64-bit.*ARM aarch64'
     "$contents/Helpers/mmc-helper" check-config -h >/dev/null
+    test "$("$contents/Helpers/mmc" --version)" = "mmc $RELEASE_VERSION"
+    test "$("$contents/Helpers/mmc-helper" --version)" = "mmc-helper $RELEASE_VERSION"
     ;;
 *) exit 2 ;;
 esac
