@@ -101,3 +101,14 @@ import Testing
     #expect(AppVersion.summary(app: "2026.12.05.0", helper: nil) == "2026.12.05.0")
     #expect(AppVersion.summary(app: "2026.12.05.0", helper: "dev-a525d74") == "2026.12.05.0 · helper dev-a525d74")
 }
+
+@Test func snapshotCarriesAConfigurationError() throws {
+    let snapshot = try JSONDecoder().decode(
+        HealthSnapshot.self,
+        from: Data(
+            """
+            {"configError":"invalid configuration JSON or unknown field","labels":[],
+            "isolation":{"status":"pass","checkedAt":0,"targets":[]}}
+            """.utf8))
+    #expect(snapshot.configError == "invalid configuration JSON or unknown field")
+}

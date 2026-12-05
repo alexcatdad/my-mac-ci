@@ -66,6 +66,9 @@ struct HelperPanel: View {
                 }
             }
             if let reloadError = helper.reloadError { PanelNotice(reloadError) }
+            if let configError = helper.health?.configError, !configError.isEmpty {
+                PanelNotice("Configuration not applied: " + configError)
+            }
             Text(verbatim: "MMC " + AppVersion.summary(app: AppVersion.current, helper: helper.health?.version))
                 .font(.caption2).foregroundStyle(.secondary).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10)

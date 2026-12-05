@@ -31,6 +31,7 @@ func (h *Health) attach(c *Controller) {
 		c.PrepareQuit(h.stopping)
 	}
 	h.restoreDisabled(c)
+	h.NoteConfig("")
 	h.controller.Store(c)
 }
 

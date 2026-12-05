@@ -133,6 +133,7 @@ struct HealthSnapshot: Decodable {
         let targets: [Target]
     }
     let version: String?
+    let configError: String?
     let labels: [LabelHealth]
     let jobs: [JobHealth]?
     let cap: CapHealth?

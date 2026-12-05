@@ -18,6 +18,9 @@ import (
 // Health gives the supervising app a view of the current dispatch session.
 type Health struct {
 	store              string
+	configMu           sync.Mutex
+	configChecked      time.Time
+	configErr          string
 	controller         atomic.Pointer[Controller]
 	quitMu             sync.Mutex
 	draining, stopping bool
@@ -36,11 +39,15 @@ func (h *Health) Controller() *Controller {
 }
 
 type Snapshot struct {
-	Version   string          `json:"version"`
-	Labels    []LabelHealth   `json:"labels"`
-	Jobs      []JobHealth     `json:"jobs"`
-	Cap       CapHealth       `json:"cap"`
-	Isolation IsolationHealth `json:"isolation"`
+	Version string `json:"version"`
+	// ConfigCheckedAt is when the helper last tried to apply the configuration
+	// (unix milliseconds); ConfigError is non-empty when that attempt failed.
+	ConfigCheckedAt int64           `json:"configCheckedAt"`
+	ConfigError     string          `json:"configError,omitempty"`
+	Labels          []LabelHealth   `json:"labels"`
+	Jobs            []JobHealth     `json:"jobs"`
+	Cap             CapHealth       `json:"cap"`
+	Isolation       IsolationHealth `json:"isolation"`
 }
 
 // CapHealth is the global limit and what the active runners reserve of it.
@@ -102,7 +109,10 @@ func (h *Health) Snapshot() *Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
-	s := &Snapshot{Version: version.String(), Labels: make([]LabelHealth, 0, len(c.labels)), Jobs: []JobHealth{}, Cap: CapHealth{CPUs: c.cap.CPUs, MemoryBytes: c.cap.Memory}, Isolation: IsolationHealth{Status: c.status, Targets: []isolation.CheckResult{}}}
+	h.configMu.Lock()
+	checked, configErr := h.configChecked, h.configErr
+	h.configMu.Unlock()
+	s := &Snapshot{ConfigCheckedAt: checked.UnixMilli(), ConfigError: configErr, Version: version.String(), Labels: make([]LabelHealth, 0, len(c.labels)), Jobs: []JobHealth{}, Cap: CapHealth{CPUs: c.cap.CPUs, MemoryBytes: c.cap.Memory}, Isolation: IsolationHealth{Status: c.status, Targets: []isolation.CheckResult{}}}
 	if s.Isolation.Status == "" {
 		s.Isolation.Status = isolation.Inconclusive
 	}
@@ -188,4 +198,12 @@ func (h *Health) SetLabelEnabled(repo, label string, enabled bool) error {
 		return errReload
 	}
 	return c.SetLabelEnabled(scheduler.Key{Repo: repo, Label: label}, enabled)
+}
+
+// NoteConfig records an attempt to apply the configuration file. An empty
+// message means it was applied.
+func (h *Health) NoteConfig(failure string) {
+	h.configMu.Lock()
+	defer h.configMu.Unlock()
+	h.configChecked, h.configErr = time.Now(), failure
 }
