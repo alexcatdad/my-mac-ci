@@ -79,7 +79,7 @@ The app, helper and CLI share `~/.config/mmc/config.json`. Go uses `encoding/jso
 
 One helper may run per user, including when using an alternate `-config` file. A second helper exits with status 3. Startup accounts for surviving MMC containers before opening listeners. Incomplete ownership or resource metadata on an MMC-owned container blocks startup until resolved. Listeners wait for a fresh isolation pass.
 
-**Reload** applies valid edits while MMC runs.
+**Reload** applies valid edits while MMC runs. The helper also watches `config.json` and reloads by itself once an edit has stopped changing for a second; the result (applied time, or the error) is in the snapshot, shown in the panel and by `mmc reload`. A bad edit is reported once and the running configuration is kept.
 
 - Lowering a global limit lets active jobs finish. New runners must fit within both new limits.
 - Removing a label immediately stops new launches for it. Its listener closes after active jobs finish. Jobs still queued for the removed label may remain queued.

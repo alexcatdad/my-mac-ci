@@ -97,3 +97,44 @@ func TestVersionFlag(t *testing.T) {
 		t.Fatalf("version output %q, %v", out.String(), err)
 	}
 }
+
+func validConfig(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.json")
+	body := `{"registry":"registry.invalid/ci","cap":{"cpus":4,"memory":"8g"},
+"isolation":{"image":"probe@sha256:` + strings.Repeat("a", 64) + `","hostLAN":"192.168.1.2","tailnetResolver":"100.100.100.100","probeBinary":"/x"},
+"repos":{"example/project":{"linux":{"image":"runner@sha256:` + strings.Repeat("b", 64) + `","cpus":2,"memory":"3g"}}}}`
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestReloadWaitsForTheHelperToApplyTheEdit(t *testing.T) {
+	cfg := validConfig(t)
+	info, _ := os.Stat(cfg)
+	socket := serveSnapshot(t, map[string]any{"state": "dispatching", "health": dispatch.Snapshot{ConfigCheckedAt: info.ModTime().UnixMilli() + 5}})
+	var out bytes.Buffer
+	if err := reload(context.Background(), []string{"-socket", socket, "-config", cfg}, &out, time.Second); err != nil || !strings.Contains(out.String(), "applied") {
+		t.Fatalf("applied config: %v %q", err, out.String())
+	}
+	socket = serveSnapshot(t, map[string]any{"state": "dispatching", "health": dispatch.Snapshot{ConfigCheckedAt: info.ModTime().UnixMilli() + 5, ConfigError: "The helper could not apply the configuration."}})
+	if err := reload(context.Background(), []string{"-socket", socket, "-config", cfg}, &out, time.Second); err == nil || !strings.Contains(err.Error(), "could not apply") {
+		t.Fatalf("helper refusal: %v", err)
+	}
+	socket = serveSnapshot(t, map[string]any{"state": "dispatching", "health": dispatch.Snapshot{ConfigCheckedAt: 1}})
+	if err := reload(context.Background(), []string{"-socket", socket, "-config", cfg}, &out, 100*time.Millisecond); err == nil || !strings.Contains(err.Error(), "not picked up") {
+		t.Fatalf("helper that never applied: %v", err)
+	}
+}
+
+func TestReloadRefusesAnInvalidFileBeforeAskingTheHelper(t *testing.T) {
+	bad := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(bad, []byte("{nope"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := reload(context.Background(), []string{"-socket", "/tmp/mmc-none.sock", "-config", bad}, &bytes.Buffer{}, time.Second)
+	if err == nil || !strings.Contains(err.Error(), "not valid") {
+		t.Fatalf("invalid config: %v", err)
+	}
+}

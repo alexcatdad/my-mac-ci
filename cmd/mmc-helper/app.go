@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"os/exec"
@@ -94,12 +95,20 @@ func ensureContainerRuntime(ctx context.Context) error {
 	return nil
 }
 
-func appConfig() (config.Config, error) {
+func appConfigPath() (string, error) {
 	account, err := user.Current()
 	if err != nil || !filepath.IsAbs(account.HomeDir) {
-		return config.Config{}, errors.New("cannot resolve the current user’s home directory")
+		return "", errors.New("cannot resolve the current user’s home directory")
 	}
-	return dispatchConfig(filepath.Join(account.HomeDir, ".config", "mmc", "config.json"))
+	return filepath.Join(account.HomeDir, ".config", "mmc", "config.json"), nil
+}
+
+func appConfig() (config.Config, error) {
+	path, err := appConfigPath()
+	if err != nil {
+		return config.Config{}, err
+	}
+	return dispatchConfig(path)
 }
 
 func serveAppSocket(ctx context.Context, supportDir, socketDir string, dispatch appDispatchFunc) error {
@@ -158,10 +167,17 @@ func serveAppSocket(ctx context.Context, supportDir, socketDir string, dispatch 
 	stop := context.AfterFunc(ctx, func() { _ = listener.Close() })
 	defer stop()
 	for {
+		// Wake every second to look for configuration edits; requests and
+		// edits are both handled here, one at a time.
+		_ = listener.SetDeadline(time.Now().Add(time.Second))
 		conn, err := listener.AcceptUnix()
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
+			}
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				session.watchConfig(ctx)
+				continue
 			}
 			return errSocket
 		}
@@ -183,6 +199,45 @@ type appSession struct {
 	support  string
 	dispatch appDispatchFunc
 	done     chan struct{}
+	watch    *configWatch
+}
+
+// reloadConfig applies the configuration file to the running dispatch and
+// returns a message for the owner when it cannot.
+func (s *appSession) reloadConfig(ctx context.Context) string {
+	if s.done == nil || s.quit != nil || s.health == nil || s.health.Controller() == nil {
+		return "Reload requires an active dispatch session."
+	}
+	failure := ""
+	cfg, err := appConfig()
+	if err != nil {
+		failure = err.Error()
+	} else {
+		bounded, cancel := context.WithTimeout(ctx, time.Second)
+		err = s.health.Reload(bounded, cfg)
+		cancel()
+		if err != nil {
+			failure = "The helper could not apply the configuration."
+		}
+	}
+	s.health.NoteConfig(failure)
+	return failure
+}
+
+// watchConfig applies edits to the configuration file without a click on
+// Reload. It only acts while dispatching, and only on a file that has stopped
+// changing. The result shows in the snapshot, the log and `mmc reload`.
+func (s *appSession) watchConfig(ctx context.Context) {
+	if s.watch == nil || s.done == nil || s.quit != nil || s.health == nil || s.health.Controller() == nil || !s.watch.poll() {
+		return
+	}
+	failure := s.reloadConfig(ctx)
+	s.watch.settle()
+	if failure == "" {
+		slog.Info("configuration changed on disk and was applied")
+	} else {
+		slog.Warn("configuration changed on disk but was not applied", "reason", failure)
+	}
 }
 
 func (s *appSession) handle(ctx context.Context, conn *net.UnixConn) {
@@ -220,21 +275,9 @@ func (s *appSession) handle(ctx context.Context, conn *net.UnixConn) {
 		if !parentPeer(conn, s.parent) {
 			return
 		}
-		reloadError = "Reload requires an active dispatch session."
-		if s.done != nil && s.quit == nil && s.health.Controller() != nil {
-			cfg, err := appConfig()
-			if err != nil {
-				reloadError = err.Error()
-			} else {
-				bounded, cancel := context.WithTimeout(ctx, time.Second)
-				err = s.health.Reload(bounded, cfg)
-				cancel()
-				if err == nil {
-					reloadError = ""
-				} else {
-					reloadError = "The helper could not apply the configuration."
-				}
-			}
+		reloadError = s.reloadConfig(ctx)
+		if s.watch != nil && reloadError == "" {
+			s.watch.settleNow()
 		}
 	case "status\n":
 	case "snapshot\n":
@@ -335,6 +378,9 @@ func (s *appSession) authenticate(ctx context.Context, input io.Reader) string {
 	s.health = dispatch.NewHealth(filepath.Join(s.support, "disabled-labels.json"))
 	ctx = dispatch.WithHealth(ctx, s.health)
 	s.state = "dispatching"
+	if path, err := appConfigPath(); err == nil {
+		s.watch = newConfigWatch(path)
+	}
 	go func() {
 		defer close(done)
 		_ = s.dispatch(ctx, auth)

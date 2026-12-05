@@ -41,11 +41,14 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		_, err := fmt.Fprintln(out, "mmc "+version.String())
 		return err
 	}
+	if len(args) >= 1 && args[0] == "reload" {
+		return reload(ctx, args[1:], out, 15*time.Second)
+	}
 	if len(args) >= 1 && args[0] == "status" {
 		return status(ctx, args[1:], out, time.Now())
 	}
 	if len(args) < 2 || args[0] != "image" || args[1] != "build" {
-		return errors.New("usage: mmc --version | mmc status [-json] | mmc sizing review | mmc image build [-base] [-name NAME] [CONTEXT]")
+		return errors.New("usage: mmc --version | mmc status [-json] | mmc reload | mmc sizing review | mmc image build [-base] [-name NAME] [CONTEXT]")
 	}
 	flags := flag.NewFlagSet("mmc image build", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)

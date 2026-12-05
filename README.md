@@ -44,7 +44,7 @@ If you build a signed and notarized bundle, use these steps to run it.
 2. Open MMC. It reads the repo and label definitions from `~/.config/mmc/config.json`. The release includes the Linux arm64 isolation probe at `/Applications/MMC.app/Contents/Resources/mmc-probe`, suitable for the config's `isolation.probeBinary`.
 3. MMC reads the GitHub App IDs from its Application Support folder and the private key from the login Keychain. If macOS needs your approval, click **Try Again** in MMC. The Keychain prompt identifies the signed app.
 4. Open MMC Settings and choose **Enable Firewall at Boot**. Approve the background item in System Settings when requested. Enable **Launch at login** if MMC should start serving jobs automatically after you log in.
-5. Check the isolation result and each label's last GitHub contact in the panel. After editing the config, reload it in MMC. Notifications are optional and sound is off by default.
+5. Check the isolation result and each label's last GitHub contact in the panel. After editing the config, MMC applies it on its own within a couple of seconds once the file stops changing; `mmc reload` checks the file and waits until MMC has applied it, and Reload Configuration in the panel does the same by hand. Notifications are optional and sound is off by default.
 
 The bundled image CLI is at `/Applications/MMC.app/Contents/Helpers/mmc`. Project onboarding and configuration are described in the [image skill](skills/mmc-image/SKILL.md) and the [spec](docs/SPEC.md).
 
@@ -53,6 +53,10 @@ The bundled image CLI is at `/Applications/MMC.app/Contents/Helpers/mmc`. Projec
 The panel footer and Settings show the app's version (the CalVer release, or "dev" for a development bundle), and name the helper's version when it differs. In a terminal, `mmc --version` and `mmc-helper --version` print theirs, and `mmc status` shows the running helper's. To tell two copies of MMC.app apart, run `/Applications/MMC.app/Contents/Helpers/mmc --version` on each.
 
 The panel lists running jobs, each label's queue and the limits in use, with an **Accept jobs** switch per label (off: no new runners for that label, running jobs finish). From a terminal, `/Applications/MMC.app/Contents/Helpers/mmc status` prints the same view, and `status -json` prints the raw snapshot. The switch is remembered across restarts and never edits `config.json`.
+
+## Configuration edits apply themselves
+
+The helper watches `~/.config/mmc/config.json`. A change that is valid is applied within a few seconds, with the same rules as Reload Configuration (running jobs finish; see [reload](docs/SPEC.md#configuration)). A change that is not valid is not applied: the panel shows why, and the old configuration keeps running. `mmc reload` prints the outcome from a terminal.
 
 ## Helper log
 
