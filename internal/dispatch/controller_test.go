@@ -256,8 +256,10 @@ func TestCleanExitWithoutCompletionBacksOff(t *testing.T) {
 
 type trackerSpy struct{ events []string }
 
-func (s *trackerSpy) Track(_ context.Context, name string) { s.events = append(s.events, "track "+name) }
-func (s *trackerSpy) Untrack(name string)                  { s.events = append(s.events, "untrack "+name) }
+func (s *trackerSpy) Track(_ context.Context, name string) {
+	s.events = append(s.events, "track "+name)
+}
+func (s *trackerSpy) Untrack(name string) { s.events = append(s.events, "untrack "+name) }
 
 func TestJobVMLinksTrackedForTheRunnersLifetime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
