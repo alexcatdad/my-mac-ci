@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -168,5 +169,53 @@ func TestAppModeRejectsExposedDirectoryAndExistingFiles(t *testing.T) {
 	data, err := os.ReadFile(path)
 	if err != nil || string(data) != "fixture" {
 		t.Fatal("existing file was changed")
+	}
+}
+
+func TestAppModeServesSnapshotAndRefusesLabelSwitchFromOthers(t *testing.T) {
+	socketDir := socketDirectory(t)
+	support := filepath.Join(t.TempDir(), "support")
+	path := filepath.Join(socketDir, "helper.sock")
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = write.Close(); _ = read.Close() })
+	done := make(chan int, 1)
+	go func() { done <- appModeAt([]string{"--socket-dir", socketDir}, support, read, runAppDispatch) }()
+	ask := func(request string) string {
+		conn := waitStatusSocket(t, path)
+		defer func() { _ = conn.Close() }()
+		if err := conn.SetDeadline(time.Now().Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(conn, request); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := io.ReadAll(conn)
+		return string(got)
+	}
+	if got := ask("snapshot\n"); got != "{\"state\":\"awaiting_credentials\"}\n" {
+		t.Fatalf("unexpected snapshot reply %q", got)
+	}
+	// Only the supervising app may switch labels; anyone else is dropped.
+	if got := ask("label-disable\n{\"repo\":\"example/project\",\"label\":\"linux\"}\n"); got != "" {
+		t.Fatalf("label switch answered a stranger: %q", got)
+	}
+	_ = write.Close()
+	if code := <-done; code != 0 {
+		t.Fatalf("app mode exited with %d", code)
+	}
+}
+
+func TestSetLabelRejectsMalformedRequestsAndMissingDispatch(t *testing.T) {
+	s := &appSession{}
+	for _, line := range []string{"not json\n", "{\"repo\":\"\",\"label\":\"x\"}\n", "{\"repo\":\"a/b\",\"label\":\"x\",\"extra\":1}\n"} {
+		if got := s.setLabel(strings.NewReader(line), false); got != "The label switch request was not understood." {
+			t.Fatalf("%q accepted: %q", line, got)
+		}
+	}
+	if got := s.setLabel(strings.NewReader("{\"repo\":\"a/b\",\"label\":\"x\"}\n"), true); got != "Label switches require an active dispatch session." {
+		t.Fatalf("no dispatch session: %q", got)
 	}
 }

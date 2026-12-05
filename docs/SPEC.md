@@ -106,6 +106,10 @@ One helper may run per user, including when using an alternate `-config` file. A
 
 ## Health and UI
 
+- Panel: a "Running now" list (workflow, job, event, elapsed time, size per active runner), per-label queue and an **Accept jobs** switch, and a read-only configuration view (cap in use, per-label sizing; never the registry or host addresses).
+- Label switch: off stops new runner starts and cancels runners not yet launched; running jobs finish and queued jobs wait. The choice is kept in `disabled-labels.json` (mode 0600) beside the helper's other state, never in `config.json`, and survives helper restarts and reloads. Only the supervising app may change it.
+- `mmc status [-json]` prints the same snapshot through the helper socket (`snapshot` command, read-only, same-user). Workflow and job names live only in memory and the terminal; they are never logged or written to disk.
+
 - Tray: OK, or attention badge when any scale set has had no successful GitHub round in 5 minutes, a container start fails, or an image is behind on runner version.
 - Notifications via MenubarKit's incident de-duplicator: one on failure, one on recovery.
 - Panel row per scale set: state (idle / starting / running n), last GitHub contact, image digest, runner-version warning.
@@ -126,6 +130,7 @@ One helper may run per user, including when using an alternate `-config` file. A
   - Run the control probe on the default network and the test probe on a job network. Use 5 s TCP connect timeouts. GitHub on port 443 must be reachable from both. A listener container on the default network, the helper listener on the Mac's LAN address, and the tailnet resolver on TCP port 53 must be reachable from the control and blocked from the job network. IPv6 must be absent on the job network.
   - The helper binds its listener on all IPv4 interfaces. For the job gateway check, require a successful job-to-GitHub connection, a successful control-to-listener connection via the Mac’s LAN address, and a blocked job-to-listener connection via the job gateway. A successful job-to-gateway connection is an isolation failure. Repeat the job-side before/after firewall trial when the job network or firewall configuration changes.
   - Count a destination as blocked only after a positive control confirms its listener is reachable. An unreachable control, including a helper listener denied by the macOS firewall, makes that result inconclusive.
+  - A pass lasts one hour. At 50 minutes the monitor re-verifies in the background and launches continue on the current pass; if the refresh does not pass, or the hour ends first, launches stop. A host network change or wake still pauses starts at once. The log records why each re-check started and which targets were not a pass (fixed target names only).
   - The check and its last result (time, each target, pass/fail/inconclusive) are shown in the panel.
 - Probe results 2026-11-19 (TCP connect; before pf → with pf): internet by name and IP open → open; registry over tailnet, LAN registry, Mac via job gateway, Mac via LAN address, Tailscale resolver open → blocked; IPv6 absent.
 - Job to job on the same `mmc` network: **open** with `pf` loaded. Same-subnet traffic is bridged and does not reach the `pf` rule. A container on `default` could not reach it. This peer reachability is accepted for now.

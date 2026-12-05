@@ -40,6 +40,7 @@ struct HelperReply: Decodable {
     let state: WireState
     let health: HealthSnapshot?
     let reloadError: String?
+    let labelError: String?
     let quit: QuitResult?
 }
 
@@ -50,6 +51,7 @@ final class HelperSupervisor: ObservableObject {
     @Published private(set) var health: HealthSnapshot?
     @Published private(set) var reloading = false
     @Published private(set) var reloadError: String?
+    @Published private(set) var labelError: String?
     let notifier = MenubarNotifier()
     var ownsHelper: Bool { process?.isRunning == true }
 
@@ -136,14 +138,14 @@ final class HelperSupervisor: ObservableObject {
         }
     }
 
-    func command(_ operation: String) async -> HelperReply? {
+    func command(_ operation: String, payload: Data? = nil) async -> HelperReply? {
         guard let child = process, child.isRunning else { return nil }
         let pid = child.processIdentifier
         let path = socketPath
         commandRevision += 1
         let revision = commandRevision
         let reply = await Task.detached {
-            HelperSocket.exchange(at: path, pid: pid, operation: operation) { child.isRunning }
+            HelperSocket.exchange(at: path, pid: pid, operation: operation, payload: payload) { child.isRunning }
         }.value
         guard process === child else { return nil }
         if revision == commandRevision {
@@ -151,6 +153,17 @@ final class HelperSupervisor: ObservableObject {
             if let reply { health = reply.health }
         }
         return reply
+    }
+
+    /// Switch new runner starts for one label. Running jobs finish; the helper
+    /// remembers the choice across restarts. The configuration file is untouched.
+    func setLabel(_ label: LabelHealth, enabled: Bool) async {
+        guard let payload = try? JSONEncoder().encode(["repo": label.repo, "label": label.label]) else { return }
+        if let reply = await command(enabled ? "label-enable" : "label-disable", payload: payload) {
+            labelError = reply.labelError
+        } else {
+            labelError = "The helper did not confirm the label switch."
+        }
     }
 
     func reload() async {
@@ -284,7 +297,7 @@ enum HelperSocket {
 
     static func exchange(
         at path: String, pid: pid_t, operation: String = "status", credentials: MMCAppCredentials? = nil,
-        childIsRunning: () -> Bool = { true }
+        payload: Data? = nil, childIsRunning: () -> Bool = { true }
     ) -> HelperReply? {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
@@ -336,10 +349,17 @@ enum HelperSocket {
             request.append(json)
             request.append(10)
         } else {
-            guard ["status", "reload", "quit-prepare", "quit-stop", "quit-resume"].contains(operation) else {
+            let labelSwitch = operation == "label-enable" || operation == "label-disable"
+            guard ["status", "reload", "quit-prepare", "quit-stop", "quit-resume"].contains(operation) || labelSwitch,
+                labelSwitch == (payload != nil), !(payload?.contains(10) ?? false), (payload?.count ?? 0) < 1000
+            else {
                 return nil
             }
             request = Data((operation + "\n").utf8)
+            if let payload {
+                request.append(payload)
+                request.append(10)
+            }
         }
         var sent = 0
         while sent < request.count {

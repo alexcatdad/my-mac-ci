@@ -87,7 +87,7 @@ func (c *Controller) serveListeners(ctx context.Context, cfg config.Config, auth
 			settings.Capacity = func() int {
 				c.mu.Lock()
 				defer c.mu.Unlock()
-				if l.retired || c.draining || l.waitingImage {
+				if l.retired || c.draining || l.waitingImage || c.disabled[k] {
 					return 0
 				}
 				return l.capacity
@@ -193,6 +193,7 @@ func (c *Controller) apply(ctx context.Context, old, cfg config.Config, monitor 
 			r.cancel()
 		}
 	}
+	c.cap = cfg.Cap
 	c.scheduler.Reload(scheduler.Resources(cfg.Cap), limits)
 	c.signal()
 	select {
