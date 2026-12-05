@@ -54,6 +54,10 @@ The panel footer and Settings show the app's version (the CalVer release, or "de
 
 The panel lists running jobs, each label's queue and the limits in use, with an **Accept jobs** switch per label (off: no new runners for that label, running jobs finish). From a terminal, `/Applications/MMC.app/Contents/Helpers/mmc status` prints the same view, and `status -json` prints the raw snapshot. The switch is remembered across restarts and never edits `config.json`.
 
+## Helper log
+
+The helper writes its log to `~/Library/Application Support/my-mac-ci/helper.log` (owner-only, 1 MB, one previous file `helper.log.1`). It records why each isolation re-check ran and which targets were not a pass, never credentials, workflow or job names. Follow it with `tail -f ~/Library/Application\ Support/my-mac-ci/helper.log`.
+
 ## Review runner sizes
 
 Run `/Applications/MMC.app/Contents/Helpers/mmc sizing review` to see how much CPU and memory each workload used. MMC samples active jobs and keeps summaries locally. The review groups jobs by workload, triggering event, image digest, and allocation, so an aggregate check has a separate baseline from a build on the same label. The affected packages in a pull request can still vary by change.
