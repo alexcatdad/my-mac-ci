@@ -135,7 +135,7 @@ func (h *Health) Snapshot() *Snapshot {
 		_, digest, _ := strings.Cut(l.Image, "@")
 		row := LabelHealth{Repo: key.Repo, Label: key.Label, Digest: digest, Starting: active[key].starting, Running: active[key].running,
 			Queued: max(0, l.assigned-active[key].starting-active[key].running), Enabled: !c.disabled[key],
-			CPUs: l.Resources.CPUs, MemoryBytes: l.Resources.Memory, Max: l.Max,
+			CPUs: l.CPUs, MemoryBytes: l.Memory, Max: l.Max,
 			ImageUnavailable: l.imageUnavailable, StartFailed: l.startFailed, SessionConflict: l.conflict, ListenerFailure: l.listenerFailure, VersionBehind: l.versionBehind}
 		since := l.lastContact
 		if since.IsZero() {
