@@ -12,6 +12,7 @@ import (
 	"github.com/alexcatdad/my-mac-ci/internal/isolation"
 	"github.com/alexcatdad/my-mac-ci/internal/runnerimage"
 	"github.com/alexcatdad/my-mac-ci/internal/scheduler"
+	"github.com/alexcatdad/my-mac-ci/internal/version"
 )
 
 // Health gives the supervising app a view of the current dispatch session.
@@ -35,6 +36,7 @@ func (h *Health) Controller() *Controller {
 }
 
 type Snapshot struct {
+	Version   string          `json:"version"`
 	Labels    []LabelHealth   `json:"labels"`
 	Jobs      []JobHealth     `json:"jobs"`
 	Cap       CapHealth       `json:"cap"`
@@ -100,7 +102,7 @@ func (h *Health) Snapshot() *Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
-	s := &Snapshot{Labels: make([]LabelHealth, 0, len(c.labels)), Jobs: []JobHealth{}, Cap: CapHealth{CPUs: c.cap.CPUs, MemoryBytes: c.cap.Memory}, Isolation: IsolationHealth{Status: c.status, Targets: []isolation.CheckResult{}}}
+	s := &Snapshot{Version: version.String(), Labels: make([]LabelHealth, 0, len(c.labels)), Jobs: []JobHealth{}, Cap: CapHealth{CPUs: c.cap.CPUs, MemoryBytes: c.cap.Memory}, Isolation: IsolationHealth{Status: c.status, Targets: []isolation.CheckResult{}}}
 	if s.Isolation.Status == "" {
 		s.Isolation.Status = isolation.Inconclusive
 	}

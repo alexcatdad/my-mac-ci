@@ -27,6 +27,9 @@ struct MMCSettings: View {
                 if let loginError { SettingsNote(loginError) }
             }
             FirewallSettings()
+            Section("About") {
+                LabeledContent("Version", value: AppVersion.current)
+            }
         }
         .onAppear { loginStatus = SMAppService.mainApp.status }
         .onChange(of: phase) { _ in loginStatus = SMAppService.mainApp.status }

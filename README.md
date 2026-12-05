@@ -50,6 +50,8 @@ The bundled image CLI is at `/Applications/MMC.app/Contents/Helpers/mmc`. Projec
 
 ## See what is running
 
+The panel footer and Settings show the app's version (the CalVer release, or "dev" for a development bundle), and name the helper's version when it differs. In a terminal, `mmc --version` and `mmc-helper --version` print theirs, and `mmc status` shows the running helper's. To tell two copies of MMC.app apart, run `/Applications/MMC.app/Contents/Helpers/mmc --version` on each.
+
 The panel lists running jobs, each label's queue and the limits in use, with an **Accept jobs** switch per label (off: no new runners for that label, running jobs finish). From a terminal, `/Applications/MMC.app/Contents/Helpers/mmc status` prints the same view, and `status -json` prints the raw snapshot. The switch is remembered across restarts and never edits `config.json`.
 
 ## Review runner sizes

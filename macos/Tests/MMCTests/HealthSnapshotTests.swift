@@ -92,3 +92,12 @@ import Testing
     #expect(snapshot.labels[0].isEnabled && snapshot.labels[0].activity == "Idle" && snapshot.labels[0].sizing.isEmpty)
     #expect(snapshot.jobs == nil && snapshot.cap == nil)
 }
+
+@Test func versionComesFromTheReleaseKeyAndNamesAMismatchedHelper() {
+    #expect(AppVersion.display(info: ["ReleaseVersion": "2026.12.05.0", "CFBundleShortVersionString": "0.0.0"]) == "2026.12.05.0")
+    #expect(AppVersion.display(info: ["CFBundleShortVersionString": "0.0.0"]) == "dev")
+    #expect(AppVersion.display(info: nil) == "dev")
+    #expect(AppVersion.summary(app: "2026.12.05.0", helper: "2026.12.05.0") == "2026.12.05.0")
+    #expect(AppVersion.summary(app: "2026.12.05.0", helper: nil) == "2026.12.05.0")
+    #expect(AppVersion.summary(app: "2026.12.05.0", helper: "dev-a525d74") == "2026.12.05.0 · helper dev-a525d74")
+}

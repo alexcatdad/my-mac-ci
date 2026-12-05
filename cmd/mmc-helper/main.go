@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/alexcatdad/my-mac-ci/internal/config"
+	"github.com/alexcatdad/my-mac-ci/internal/version"
 )
 
 func main() {
@@ -15,10 +16,13 @@ func main() {
 
 func run(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: mmc-helper {--app-mode|run|check-config|check-isolation} [options]")
+		fmt.Fprintln(os.Stderr, "usage: mmc-helper {--app-mode|run|check-config|check-isolation|--version} [options]")
 		return 2
 	}
 	switch args[0] {
+	case "--version", "version":
+		fmt.Println("mmc-helper " + version.String())
+		return 0
 	case "--app-mode":
 		return appMode(args[1:])
 	case "run":
