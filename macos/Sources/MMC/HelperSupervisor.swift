@@ -52,6 +52,10 @@ final class HelperSupervisor: ObservableObject {
     @Published private(set) var reloading = false
     @Published private(set) var reloadError: String?
     @Published private(set) var labelError: String?
+    /// True while a chosen quit waits for running jobs to finish.
+    @Published var quitWaiting = false
+    /// A choice made while waiting; the quit loop consumes it.
+    var quitRequest: QuitChoice?
     let notifier = MenubarNotifier()
     var ownsHelper: Bool { process?.isRunning == true }
 

@@ -16,6 +16,10 @@ All notable changes are recorded here. The format follows
 - The app, `mmc`, `mmc-helper` and `mmc status` report their version; release builds embed the CalVer release.
 - Boot firewall registration, a digest-pinned image builder and a project onboarding skill.
 
+### Fixed
+
+- Finish jobs and quit now shows "Quitting when the running jobs finish" in the panel with **Cancel Quit** and **Stop Jobs and Quit**, and choosing Quit again while waiting asks what to do instead of being ignored.
+
 ### Changed
 
 - The isolation pass refreshes in the background after 50 minutes instead of pausing runner starts when it expires, and the log records why each re-check ran.

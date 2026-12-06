@@ -73,14 +73,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard helper.ownsHelper else { return .terminateNow }
         if quitTask == nil {
+            helper.quitRequest = nil
             quitTask = Task {
                 let quit = await QuitCoordinator.shouldQuit(
                     command: { await self.helper.command($0)?.quit },
                     choose: QuitCoordinator.choose,
-                    quitWithoutStatus: QuitCoordinator.quitWithoutStatus)
+                    quitWithoutStatus: QuitCoordinator.quitWithoutStatus,
+                    waiting: { self.helper.quitWaiting = $0 },
+                    request: {
+                        defer { self.helper.quitRequest = nil }
+                        return self.helper.quitRequest
+                    })
                 quitTask = nil
                 sender.reply(toApplicationShouldTerminate: quit)
             }
+        } else if helper.quitWaiting {
+            // Quit chosen again while waiting: ask what to do instead of ignoring it.
+            helper.quitRequest = QuitCoordinator.chooseWhileWaiting()
         }
         return .terminateLater
     }

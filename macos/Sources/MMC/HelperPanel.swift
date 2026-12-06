@@ -65,6 +65,11 @@ struct HelperPanel: View {
                     }
                 }
             }
+            if helper.quitWaiting {
+                PanelNotice("Quitting when the running jobs finish. New jobs are paused.")
+                Button("Cancel Quit") { helper.quitRequest = .cancel }
+                Button("Stop Jobs and Quit") { helper.quitRequest = .stop }
+            }
             if let reloadError = helper.reloadError { PanelNotice(reloadError) }
             if let configError = helper.health?.configError, !configError.isEmpty {
                 PanelNotice("Configuration not applied: " + configError)
