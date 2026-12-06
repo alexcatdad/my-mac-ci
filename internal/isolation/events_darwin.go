@@ -25,6 +25,7 @@ static Boolean networkKey(CFArrayRef keys, CFIndex index, char *buf, CFIndex siz
 import "C"
 
 import (
+	"log/slog"
 	"net"
 	"syscall"
 )
@@ -62,6 +63,9 @@ func observeHost() (func(map[string]bool, bool) (bool, error), func(), error) {
 		hard, delta := classifyChanges(keys, before, after)
 		var network bool
 		network, suspects = settle(hard, delta, suspects, owned, pending)
+		if network {
+			slog.Info("host network change invalidated the isolation pass", "hard", hard, "keys", describeKeys(keys), "interfaces", sortedNames(delta))
+		}
 		before = after
 		wake, err := syscall.Sysctl("kern.waketime")
 		if err != nil {
