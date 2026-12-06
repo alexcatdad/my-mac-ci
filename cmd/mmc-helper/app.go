@@ -33,7 +33,8 @@ func appMode(args []string) int {
 	if err != nil {
 		return helperExitCode(err)
 	}
-	defer func() { _ = logToFile(dir).Close() }()
+	logFile := logToFile(dir)
+	defer func() { _ = logFile.Close() }()
 	return appModeAt(args, dir, os.Stdin, runAppDispatch)
 }
 
