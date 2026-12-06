@@ -35,4 +35,28 @@ struct QuitCoordinatorTests {
         #expect(!result)
         #expect(calls == ["quit-prepare", "quit-resume"])
     }
+
+    @Test func requestWhileWaitingCancelsOrStops() async {
+        for request in [QuitChoice.cancel, .stop] {
+            var replies: [QuitResult] = [.busy, .busy, .busy, .ready]
+            var calls: [String] = []
+            var waitingStates: [Bool] = []
+            var pending: QuitChoice? = request
+            let result = await QuitCoordinator.shouldQuit(command: {
+                calls.append($0)
+                return replies.removeFirst()
+            }, choose: { .finish }, quitWithoutStatus: { false }, wait: {},
+            waiting: { waitingStates.append($0) },
+            request: { defer { pending = nil }; return pending })
+            #expect(waitingStates.first == true)
+            #expect(waitingStates.last == false)
+            if request == .cancel {
+                #expect(!result)
+                #expect(calls.last == "quit-resume")
+            } else {
+                #expect(result)
+                #expect(calls.contains("quit-stop"))
+            }
+        }
+    }
 }
