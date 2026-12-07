@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os/exec"
+	"sort"
 	"strings"
 	"time"
 )
@@ -141,4 +142,30 @@ func classifyChanges(keys []string, before, after map[string]int) (hard bool, de
 		}
 	}
 	return false, delta
+}
+
+// describeKeys lists the changed SystemConfiguration keys for the log. Service
+// identifiers become "*"; interface names stay, since they say which link changed.
+func describeKeys(keys []string) []string {
+	out := make([]string, len(keys))
+	for i, key := range keys {
+		for _, prefix := range []string{"State:/Network/Service/", "Setup:/Network/Service/"} {
+			if rest, ok := strings.CutPrefix(key, prefix); ok {
+				if _, entity, ok := strings.Cut(rest, "/"); ok {
+					key = prefix + "*/" + entity
+				}
+			}
+		}
+		out[i] = key
+	}
+	return out
+}
+
+func sortedNames(set map[string]bool) []string {
+	names := make([]string, 0, len(set))
+	for name := range set {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
