@@ -132,11 +132,16 @@ func classifyChanges(keys []string, before, after map[string]int) (hard bool, de
 			continue
 		}
 		name, entity, ok := strings.Cut(strings.TrimPrefix(key, "State:/Network/Interface/"), "/")
+		if strings.HasPrefix(key, "State:/Network/Interface/") && entity == "LinkQuality" {
+			// A signal-quality reading: it fires on its own for the physical
+			// interface every minute or so and changes no route or address.
+			continue
+		}
 		if !strings.HasPrefix(key, "State:/Network/Interface/") || !ok || !delta[name] {
 			return true, nil
 		}
 		switch entity {
-		case "Link", "LinkQuality", "IPv4", "IPv6":
+		case "Link", "IPv4", "IPv6":
 		default:
 			return true, nil
 		}

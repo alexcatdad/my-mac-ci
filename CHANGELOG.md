@@ -18,6 +18,7 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- A link-quality reading on a physical interface no longer invalidates the isolation pass. It fired about every minute and kept runner starts paused most of the time.
 - Finish jobs and quit now shows "Quitting when the running jobs finish" in the panel with **Cancel Quit** and **Stop Jobs and Quit**, and choosing Quit again while waiting asks what to do instead of being ignored.
 
 ### Changed

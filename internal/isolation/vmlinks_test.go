@@ -18,6 +18,18 @@ func set(names ...string) map[string]bool {
 
 const ifacePrefix = "State:/Network/Interface"
 
+func TestLinkQualityAloneIsNotAChange(t *testing.T) {
+	same := map[string]int{"en1": 7}
+	if hard, delta := classifyChanges([]string{ifacePrefix + "/en1/LinkQuality"}, same, same); hard || len(delta) != 0 {
+		t.Fatalf("link quality reading misclassified: hard=%v delta=%v", hard, delta)
+	}
+	for _, k := range []string{ifacePrefix + "/en1/Link", ifacePrefix + "/en1/IPv4", "State:/Network/Global/IPv4"} {
+		if hard, _ := classifyChanges([]string{ifacePrefix + "/en1/LinkQuality", k}, same, same); !hard {
+			t.Fatalf("%s next to a link quality reading must still be a hard change", k)
+		}
+	}
+}
+
 func TestClassifyChangesSeparatesHardFromInterfaceDelta(t *testing.T) {
 	before := map[string]int{"en0": 1}
 	after := map[string]int{"en0": 1, "vmenet9": 5}
