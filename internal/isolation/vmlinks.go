@@ -23,9 +23,10 @@ const (
 // (the same MAC-to-interface proof used for the probe VMs); an interface that
 // cannot be tied to a tracked VM stays foreign and invalidates the pass.
 type vmLinks struct {
-	mu      sync.Mutex
-	vms     map[string]*trackedVM
-	retired map[string]time.Time
+	mu       sync.Mutex
+	vms      map[string]*trackedVM
+	retired  map[string]time.Time
+	gateways map[string]bool // the runtime's network gateways, see runtimeGateways
 }
 
 type trackedVM struct {
@@ -132,6 +133,35 @@ func (v *vmLinks) owned(base map[string]bool) (map[string]bool, bool) {
 		}
 	}
 	return out, pending
+}
+
+func (v *vmLinks) setGateways(gateways map[string]bool) {
+	v.mu.Lock()
+	v.gateways = gateways
+	v.mu.Unlock()
+}
+
+// ownedWithBridges is owned plus the host bridges that carry the container
+// runtime's own networks, proven by their gateway addresses.
+func (v *vmLinks) ownedWithBridges(base map[string]bool) (map[string]bool, bool) {
+	v.mu.Lock()
+	gateways := v.gateways
+	v.mu.Unlock()
+	v.remember(runtimeBridges(gateways))
+	return v.owned(base)
+}
+
+// remember keeps names owned for the retirement window, so notifications that
+// trail a runtime bridge's removal are still attributed.
+func (v *vmLinks) remember(names map[string]bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.retired == nil {
+		v.retired = map[string]time.Time{}
+	}
+	for name := range names {
+		v.retired[name] = time.Now().Add(retiredLinkTTL)
+	}
 }
 
 // settle decides whether a classified batch invalidates the pass. Interfaces

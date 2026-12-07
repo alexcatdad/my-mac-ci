@@ -99,7 +99,7 @@ func probeLinks(ctx context.Context, names []string) (map[string]bool, error) {
 // Only newly attached or removed owned interfaces may account for a batch.
 // Global, service, setup and unfamiliar interface events always invalidate.
 func probeChanges(keys []string, before, after map[string]int, owned map[string]bool) bool {
-	hard, unowned := classifyChanges(keys, before, after)
+	hard, unowned, _ := classifyChanges(keys, before, after, owned)
 	for name := range unowned {
 		if !owned[name] {
 			return true
@@ -109,17 +109,23 @@ func probeChanges(keys []string, before, after map[string]int, owned map[string]
 }
 
 // classifyChanges splits a batch of host network notifications. hard means
-// the batch cannot be explained by interfaces appearing or disappearing at
-// all (an existing interface changed, or a global/service key fired).
-// Otherwise delta lists the interfaces that appeared or disappeared; the
-// caller decides whether MMC owns each of them.
-func classifyChanges(keys []string, before, after map[string]int) (hard bool, delta map[string]bool) {
+// the batch cannot be explained by MMC's own interfaces: culprit then names
+// the first key that could not be attributed. delta lists the interfaces that
+// appeared or disappeared; the caller decides whether MMC owns each of them.
+// owned interfaces are proven MMC's (job and probe VM links, and the runtime's
+// own bridges): their link, address and quality notifications, and being
+// re-created between two snapshots, are attributable even when they are not
+// part of the delta.
+func classifyChanges(keys []string, before, after map[string]int, owned map[string]bool) (hard bool, delta map[string]bool, culprit string) {
 	delta = map[string]bool{}
 	for name, index := range before {
 		if next, ok := after[name]; !ok {
 			delta[name] = true
 		} else if next != index {
-			return true, nil
+			if !owned[name] {
+				return true, nil, "interface " + name + " was renumbered"
+			}
+			delta[name] = true
 		}
 	}
 	for name := range after {
@@ -137,16 +143,16 @@ func classifyChanges(keys []string, before, after map[string]int) (hard bool, de
 			// interface every minute or so and changes no route or address.
 			continue
 		}
-		if !strings.HasPrefix(key, "State:/Network/Interface/") || !ok || !delta[name] {
-			return true, nil
+		if !strings.HasPrefix(key, "State:/Network/Interface/") || !ok || !(delta[name] || owned[name]) {
+			return true, nil, key
 		}
 		switch entity {
 		case "Link", "IPv4", "IPv6":
 		default:
-			return true, nil
+			return true, nil, key
 		}
 	}
-	return false, delta
+	return false, delta, ""
 }
 
 // describeKeys lists the changed SystemConfiguration keys for the log. Service
@@ -162,6 +168,68 @@ func describeKeys(keys []string) []string {
 			}
 		}
 		out[i] = key
+	}
+	return out
+}
+
+// culpritInterface names the interface a notification key belongs to, or "".
+func culpritInterface(key string) string {
+	rest, ok := strings.CutPrefix(key, "State:/Network/Interface/")
+	if !ok {
+		return ""
+	}
+	name, _, _ := strings.Cut(rest, "/")
+	return name
+}
+
+// runtimeGateways asks the container runtime for the gateway addresses of its
+// own networks. Each gateway is configured on the host bridge that carries the
+// network, which proves that bridge is the runtime's and not a foreign one.
+func runtimeGateways(ctx context.Context) (map[string]bool, error) {
+	data, err := container(ctx, nil, "network", "list", "--format", "json")
+	if err != nil {
+		return nil, err
+	}
+	var rows []struct {
+		Status struct {
+			IPv4Gateway string `json:"ipv4Gateway"`
+		} `json:"status"`
+	}
+	if json.Unmarshal(data, &rows) != nil {
+		return nil, errHostEvents
+	}
+	gateways := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		if ip := net.ParseIP(row.Status.IPv4Gateway); ip != nil && ip.To4() != nil {
+			gateways[ip.String()] = true
+		}
+	}
+	return gateways, nil
+}
+
+// runtimeBridges lists the live host bridges that hold a runtime gateway.
+func runtimeBridges(gateways map[string]bool) map[string]bool {
+	out := map[string]bool{}
+	if len(gateways) == 0 {
+		return out
+	}
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return out
+	}
+	for _, iface := range interfaces {
+		if !strings.HasPrefix(iface.Name, "bridge") {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			if ip, _, err := net.ParseCIDR(addr.String()); err == nil && gateways[ip.String()] {
+				out[iface.Name] = true
+			}
+		}
 	}
 	return out
 }

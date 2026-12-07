@@ -60,11 +60,12 @@ func observeHost() (func(map[string]bool, bool) (bool, error), func(), error) {
 		for _, iface := range ifaces {
 			after[iface.Name] = iface.Index
 		}
-		hard, delta := classifyChanges(keys, before, after)
+		hard, delta, culprit := classifyChanges(keys, before, after, owned)
 		var network bool
 		network, suspects = settle(hard, delta, suspects, owned, pending)
 		if network {
-			slog.Info("host network change invalidated the isolation pass", "hard", hard, "keys", describeKeys(keys), "interfaces", sortedNames(delta))
+			slog.Info("host network change invalidated the isolation pass", "hard", hard, "culprit", describeKeys([]string{culprit})[0],
+				"culprit_owned", owned[culpritInterface(culprit)], "pending", pending, "interfaces", sortedNames(delta), "key_count", len(keys))
 		}
 		before = after
 		wake, err := syscall.Sysctl("kern.waketime")

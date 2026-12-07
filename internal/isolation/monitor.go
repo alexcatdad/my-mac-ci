@@ -76,7 +76,7 @@ func (m *Monitor) Run(ctx context.Context, publish func(Status)) error {
 			var teardown map[string]bool
 			var invalid bool
 			changed := func() (bool, error) {
-				owned, pending := m.vmlinks.owned(teardown)
+				owned, pending := m.vmlinks.ownedWithBridges(teardown)
 				dirty, err := events(owned, pending)
 				dirty = dirty || invalid
 				invalid = false
@@ -87,6 +87,9 @@ func (m *Monitor) Run(ctx context.Context, publish func(Status)) error {
 				m.mu.Lock()
 				options, revision := m.options, m.revision
 				m.mu.Unlock()
+				if gateways, err := runtimeGateways(ctx); err == nil {
+					m.vmlinks.setGateways(gateways)
+				}
 				report := check(ctx, options, func(ctx context.Context, names []string) {
 					var allowed map[string]bool
 					if names != nil {
@@ -99,7 +102,7 @@ func (m *Monitor) Run(ctx context.Context, publish func(Status)) error {
 					}
 					// The scan between these two checkpoints has no VM lifecycle
 					// operations. Every network change in that interval is external.
-					owned, pending := m.vmlinks.owned(allowed)
+					owned, pending := m.vmlinks.ownedWithBridges(allowed)
 					dirty, err := events(owned, pending)
 					invalid = invalid || dirty || err != nil
 				})
