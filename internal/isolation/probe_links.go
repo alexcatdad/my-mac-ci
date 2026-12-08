@@ -143,7 +143,7 @@ func classifyChanges(keys []string, before, after map[string]int, owned map[stri
 			// interface every minute or so and changes no route or address.
 			continue
 		}
-		if !strings.HasPrefix(key, "State:/Network/Interface/") || !ok || !(delta[name] || owned[name]) {
+		if !strings.HasPrefix(key, "State:/Network/Interface/") || !ok || (!delta[name] && !owned[name]) {
 			return true, nil, key
 		}
 		switch entity {
