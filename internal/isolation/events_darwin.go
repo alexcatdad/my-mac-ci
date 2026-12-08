@@ -127,7 +127,7 @@ func observeHost() (func(map[string]bool, bool) (bool, error), func(), error) {
 		network, suspects = settle(hard, delta, suspects, owned, pending)
 		if network {
 			slog.Info("host network change invalidated the isolation pass", "hard", hard, "culprit", describeKeys([]string{culprit})[0],
-				"culprit_owned", owned[culpritInterface(culprit)], "pending", pending, "interfaces", sortedNames(delta), "key_count", len(keys))
+				"culprit_owned", owned[culpritInterface(culprit)], "pending", pending, "interfaces", sortedNames(delta), "keys", describeKeys(keys))
 		}
 		before = after
 		wake, err := syscall.Sysctl("kern.waketime")
