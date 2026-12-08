@@ -155,6 +155,41 @@ func classifyChanges(keys []string, before, after map[string]int, owned map[stri
 	return false, delta, ""
 }
 
+// interfaceInert reports whether an interface carries nothing: it is down, or
+// holds no address beyond link-local ones. Such an interface cannot route
+// traffic, so its notifications say nothing about isolation.
+func interfaceInert(flags net.Flags, addrs []net.Addr) bool {
+	if flags&net.FlagUp == 0 {
+		return true
+	}
+	for _, addr := range addrs {
+		if ip, _, err := net.ParseCIDR(addr.String()); err == nil && !ip.IsLinkLocalUnicast() {
+			return false
+		}
+	}
+	return true
+}
+
+// dropInert removes the notifications that belong to inert interfaces: their
+// own interface keys, and the service keys of services bound to them. devices
+// maps a service identifier to its interface name. Anything else is kept.
+func dropInert(keys []string, inert map[string]bool, devices map[string]string) []string {
+	kept := make([]string, 0, len(keys))
+	for _, key := range keys {
+		name := culpritInterface(key)
+		for _, prefix := range []string{"State:/Network/Service/", "Setup:/Network/Service/"} {
+			if rest, ok := strings.CutPrefix(key, prefix); ok {
+				id, _, _ := strings.Cut(rest, "/")
+				name = devices[id]
+			}
+		}
+		if name == "" || !inert[name] {
+			kept = append(kept, key)
+		}
+	}
+	return kept
+}
+
 // describeKeys lists the changed SystemConfiguration keys for the log. Service
 // identifiers become "*"; interface names stay, since they say which link changed.
 func describeKeys(keys []string) []string {

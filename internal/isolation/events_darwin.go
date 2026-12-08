@@ -4,6 +4,7 @@ package isolation
 
 /*
 #cgo LDFLAGS: -framework CoreFoundation -framework SystemConfiguration
+#include <stdlib.h>
 #include <SystemConfiguration/SystemConfiguration.h>
 
 static SCDynamicStoreRef watchNetwork(void) {
@@ -18,6 +19,25 @@ static SCDynamicStoreRef watchNetwork(void) {
 	return NULL;
 }
 
+// The interface a network service is bound to, from its Setup entry.
+static Boolean serviceDevice(SCDynamicStoreRef store, const char *id, char *buf, CFIndex size) {
+	CFStringRef service = CFStringCreateWithCString(NULL, id, kCFStringEncodingUTF8);
+	if (!service) return false;
+	CFStringRef key = SCDynamicStoreKeyCreateNetworkServiceEntity(NULL, kSCDynamicStoreDomainSetup, service, kSCEntNetInterface);
+	CFRelease(service);
+	if (!key) return false;
+	CFDictionaryRef entry = SCDynamicStoreCopyValue(store, key);
+	CFRelease(key);
+	if (!entry) return false;
+	Boolean ok = false;
+	if (CFGetTypeID(entry) == CFDictionaryGetTypeID()) {
+		CFStringRef name = CFDictionaryGetValue(entry, kSCPropNetInterfaceDeviceName);
+		ok = name && CFGetTypeID(name) == CFStringGetTypeID() && CFStringGetCString(name, buf, size, kCFStringEncodingUTF8);
+	}
+	CFRelease(entry);
+	return ok;
+}
+
 static Boolean networkKey(CFArrayRef keys, CFIndex index, char *buf, CFIndex size) {
  return CFStringGetCString(CFArrayGetValueAtIndex(keys,index),buf,size,kCFStringEncodingUTF8);
 }
@@ -27,8 +47,22 @@ import "C"
 import (
 	"log/slog"
 	"net"
+	"strings"
 	"syscall"
+	"unsafe"
 )
+
+// inertInterfaces names the interfaces that are down or hold no routable address.
+func inertInterfaces(ifaces []net.Interface) map[string]bool {
+	inert := make(map[string]bool)
+	for _, iface := range ifaces {
+		addrs, err := iface.Addrs()
+		if err == nil && interfaceInert(iface.Flags, addrs) {
+			inert[iface.Name] = true
+		}
+	}
+	return inert
+}
 
 func observeHost() (func(map[string]bool, bool) (bool, error), func(), error) {
 	store := C.watchNetwork()
@@ -37,6 +71,7 @@ func observeHost() (func(map[string]bool, bool) (bool, error), func(), error) {
 	}
 	var lastWake string
 	var before map[string]int
+	var wasInert map[string]bool
 	var suspects map[string]bool
 	changed := func(owned map[string]bool, pending bool) (bool, error) {
 		changes := C.SCDynamicStoreCopyNotifiedKeys(store)
@@ -60,6 +95,33 @@ func observeHost() (func(map[string]bool, bool) (bool, error), func(), error) {
 		for _, iface := range ifaces {
 			after[iface.Name] = iface.Index
 		}
+		// An interface that was inert before and still is carries nothing;
+		// its notifications (a switched-off USB modem flapping) are noise.
+		nowInert := inertInterfaces(ifaces)
+		inert := make(map[string]bool)
+		for name := range nowInert {
+			if wasInert[name] {
+				inert[name] = true
+			}
+		}
+		wasInert = nowInert
+		devices := make(map[string]string)
+		for _, key := range keys {
+			for _, prefix := range []string{"State:/Network/Service/", "Setup:/Network/Service/"} {
+				rest, ok := strings.CutPrefix(key, prefix)
+				id, _, _ := strings.Cut(rest, "/")
+				if !ok || id == "*" || devices[id] != "" {
+					continue
+				}
+				cid := C.CString(id)
+				var name [256]C.char
+				if C.serviceDevice(store, cid, &name[0], C.CFIndex(len(name))) != 0 {
+					devices[id] = C.GoString(&name[0])
+				}
+				C.free(unsafe.Pointer(cid))
+			}
+		}
+		keys = dropInert(keys, inert, devices)
 		hard, delta, culprit := classifyChanges(keys, before, after, owned)
 		var network bool
 		network, suspects = settle(hard, delta, suspects, owned, pending)

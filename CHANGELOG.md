@@ -20,6 +20,7 @@ All notable changes are recorded here. The format follows
 
 - MMC's own probe and job VMs no longer invalidate the isolation pass when they attach to a bridge that already exists. Notifications for interfaces proven to be MMC's (VM links, and the host bridges that carry the container runtime's networks) are attributed even when the interface was not just created. The log names the key that invalidated a pass.
 - A link-quality reading on a physical interface no longer invalidates the isolation pass. It fired about every minute and kept runner starts paused most of the time.
+- Network notifications for an interface that is down or has no routable address, such as a switched-off USB modem, no longer invalidate the isolation pass. An interface that was active before or after the change still does.
 - Finish jobs and quit now shows "Quitting when the running jobs finish" in the panel with **Cancel Quit** and **Stop Jobs and Quit**, and choosing Quit again while waiting asks what to do instead of being ignored.
 
 ### Changed
