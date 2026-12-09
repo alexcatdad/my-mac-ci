@@ -60,6 +60,25 @@ func container(ctx context.Context, input []byte, args ...string) ([]byte, error
 	return cmd.Output()
 }
 
+// ensureProbeImage uses the cached probe image, or pulls that exact digest when
+// the image store lost it. Anything that clears the store, such as a prune,
+// would otherwise leave every check inconclusive and runner starts paused until
+// the image was pulled by hand. The digest pin makes the pull content-verified.
+func ensureProbeImage(ctx context.Context, run command, image string) bool {
+	if _, err := run(ctx, nil, "image", "inspect", image); err == nil {
+		return true
+	}
+	pull, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(pull, "container", "image", "pull", image)
+	cmd.WaitDelay = time.Second
+	if cmd.Run() != nil {
+		return false
+	}
+	_, err := run(ctx, nil, "image", "inspect", image)
+	return err == nil
+}
+
 func (o Options) Valid() bool {
 	name, digest, ok := strings.Cut(o.Image, "@sha256:")
 	_, err := hex.DecodeString(digest)
@@ -97,12 +116,12 @@ func check(ctx context.Context, o Options, window probeWindow) (report Report) {
 		report.add("probe settings", Inconclusive)
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	if _, err := container(ctx, nil, "image", "inspect", o.Image); err != nil {
+	if !ensureProbeImage(ctx, container, o.Image) {
 		report.add("local probe image", Inconclusive)
 		return
 	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
 
 	dir, err := os.MkdirTemp("", "mmc-probe-*")
 	if err != nil {
