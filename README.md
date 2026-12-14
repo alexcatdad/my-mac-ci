@@ -8,7 +8,7 @@ MMC is a macOS menu bar app that uses your Apple Silicon Mac to run Linux arm64 
 
 ## Getting started
 
-MMC is available as source. To run jobs you need an Apple Silicon Mac with macOS 26 or later, Apple's `container` CLI, a GitHub App installed on the repositories you want to serve, and a registry for your runner images. To build from source, you also need Xcode with Swift 6, Go 1.27.4, and Task.
+MMC is available as source. To run jobs you need an Apple Silicon Mac with macOS 26 or later, Apple's `container` CLI, a GitHub App installed on the repositories you want to serve, and a registry for your runner images. To build from source, you also need Xcode with Swift 6, Go 1.27.5, and Task.
 
 From a Terminal window:
 
