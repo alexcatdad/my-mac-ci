@@ -1,0 +1,59 @@
+name: Publish website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - '.github/workflows/pages.yml'
+  pull_request:
+    paths:
+      - 'docs/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Stage and verify the public site
+        run: |
+          mkdir dist
+          cp -R docs/{index.html,mmc-icon.png,site.css,images} dist/
+          cd dist
+          grep -Fq 'rel="canonical" href="https://my-mac-ci.escu.dev/"' index.html
+          grep -Eo '(src|srcset|href)="[^"]+"' index.html | cut -d '"' -f2 |
+            while IFS= read -r asset; do
+              case "$asset" in
+                https://*|'#'*|./|/) continue ;;
+              esac
+              test -s "${asset#/}" || { echo "Missing asset: $asset"; exit 1; }
+            done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  cloudflare:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: write
+    uses: alexcatdad/ci-actions/.github/workflows/cloudflare-static-deploy.yml@af86e0bfd164fd8c2b9b5931341f6fe004f29639
+    with:
+      worker-name: my-mac-ci
