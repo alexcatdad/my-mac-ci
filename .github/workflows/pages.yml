@@ -57,3 +57,14 @@ jobs:
     uses: alexcatdad/ci-actions/.github/workflows/cloudflare-static-deploy.yml@af86e0bfd164fd8c2b9b5931341f6fe004f29639
     with:
       worker-name: my-mac-ci
+
+  legacy-pages:
+    needs: cloudflare
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: alexcatdad/ci-actions/.github/workflows/pages-redirect.yml@1222f9f9f8f210ea03241832d197d07d4d99ae73
+    with:
+      destination: https://my-mac-ci.escu.dev
