@@ -4,7 +4,7 @@
 
 MMC is a macOS menu bar app that uses your Apple Silicon Mac to run Linux arm64 GitHub Actions jobs. It starts a fresh Apple container VM when a job is queued and removes it after the job finishes.
 
-[Project page](https://alexcatdad.github.io/my-mac-ci/) · [Testing and coverage](#testing-and-coverage) · [Spec](docs/SPEC.md) · [MIT license](LICENSE)
+[Project page](https://my-mac-ci.escu.dev/) · [Testing and coverage](#testing-and-coverage) · [Spec](docs/SPEC.md) · [MIT license](LICENSE)
 
 ## Getting started
 
